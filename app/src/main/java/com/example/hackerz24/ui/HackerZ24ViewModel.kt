@@ -1,46 +1,378 @@
 package com.example.hackerz24.ui
 
+import android.Manifest
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.webkit.WebViewDatabase
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.hackerz24.capture.CaptureParser
+import com.example.hackerz24.core.CaptureState
+import com.example.hackerz24.core.FileExporter
+import com.example.hackerz24.core.LogBus
+import com.example.hackerz24.data.AppPrefs
 import com.example.hackerz24.data.SessionRepository
 import com.example.hackerz24.model.CapturedSession
+import com.example.hackerz24.model.SessionJson
+import com.example.hackerz24.vpn.CaManager
 import com.example.hackerz24.vpn.CaptureVpnController
+import com.example.hackerz24.vpn.LocalCa
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
-    private val repo = SessionRepository(app); private val vpn = CaptureVpnController(app)
+
+    data class CaUi(
+        val subject: String,
+        val sha256: String,
+        val notAfter: String,
+        val pem: String,
+        val der: ByteArray
+    )
 
     data class Ui(
         val sessions: List<CapturedSession> = emptyList(),
-        val chromeSkin: Boolean = false,         // ChromeSkin mode for WHOLE app
+        val chromeSkin: Boolean = false,
+        val themeMode: Int = -1,
         val cameraGranted: Boolean = false,
+        val notificationsGranted: Boolean = true,
+        val running: Boolean = false,
         val vpnActive: Boolean = false,
-        val message: String? = null
+        val proxyPort: Int = 8888,
+        val screen: Screen = Screen.Browser,
+        val message: String? = null,
+        val ca: CaUi? = null,
+        val pendingApply: CapturedSession? = null,
+        val busy: Boolean = false
     )
 
-    private val _state = MutableStateFlow(Ui()); val state: StateFlow<Ui> = _state
-    val target = "https://student.metmans.edu.eg"
-
-    init { _state.update { it.copy(sessions = repo.load()) } }
-
-    fun toggleChromeSkin() = _state.update { it.copy(chromeSkin = !it.chromeSkin) }
-    fun onCameraPermission(granted: Boolean) = _state.update { it.copy(cameraGranted = granted) }
-    fun clearMessage() = _state.update { it.copy(message = null) }
-
-    fun requestVpn(launchConsent: (Intent) -> Unit) { vpn.prepareIntent()?.let { launchConsent(it) } ?: startVpn() }
-    fun startVpn() { vpn.start(); _state.update { it.copy(vpnActive = true, message = "VPN الالتقاط شغّال") }; vpn.openChrome("$target/login") }
-    fun stopVpn() { vpn.stop(); _state.update { it.copy(vpnActive = false) } }
-    fun openChrome() = vpn.openChrome("$target/login")
-    fun exportCa(): String { vpn.exportCaPem(); return "شهادة CA جاهزة" }
-
-    fun addSession(s: CapturedSession) = viewModelScope.launch {
-        val merged = (_state.value.sessions.filterNot { it.site == s.site && it.deviceKey == s.deviceKey && it.deviceId == s.deviceId } + s).sortedByDescending { it.capturedAtMillis }
-        _state.update { it.copy(sessions = merged, message = "تم التقاط جلسة من ${s.site}") }; repo.save(merged)
+    private val prefs = AppPrefs(app)
+    private val repository = SessionRepository.get(app)
+    private val vpn = CaptureVpnController(app)
+    private val localCa by lazy {
+        LocalCa(File(getApplication<Application>().filesDir, "ca"))
     }
-    fun deleteSession(id: String) { _state.update { it.copy(sessions = it.sessions.filterNot { s -> s.id == id }) }; repo.save(_state.value.sessions) }
+
+    private val _state = MutableStateFlow(
+        Ui(
+            chromeSkin = prefs.chromeSkin,
+            themeMode = prefs.themeMode,
+            proxyPort = prefs.lastPort
+        )
+    )
+    val state: StateFlow<Ui> = _state.asStateFlow()
+
+    val target = "https://student.metmans.edu.eg"
+    val targetHost = "student.metmans.edu.eg"
+
+    init {
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) { repository.load() }
+            _state.update { it.copy(sessions = loaded) }
+        }
+        viewModelScope.launch {
+            CaptureState.sessions.collect {
+                val loaded = withContext(Dispatchers.IO) { repository.load() }
+                _state.update { s -> s.copy(sessions = loaded) }
+            }
+        }
+        viewModelScope.launch {
+            CaptureState.running.collect { value -> _state.update { it.copy(running = value) } }
+        }
+        viewModelScope.launch {
+            CaptureState.vpnActive.collect { value -> _state.update { it.copy(vpnActive = value) } }
+        }
+        viewModelScope.launch {
+            CaptureState.proxyPort.collect { value -> _state.update { it.copy(proxyPort = value) } }
+        }
+        viewModelScope.launch {
+            CaptureState.message.collect { value ->
+                if (value != null) {
+                    _state.update { it.copy(message = value) }
+                    CaptureState.message.value = null
+                }
+            }
+        }
+        refreshPermissions()
+        loadCa()
+    }
+
+    fun refreshPermissions() {
+        val context = getApplication<Application>()
+        val camera = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        val notifications = if (android.os.Build.VERSION.SDK_INT >= 33) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        _state.update { it.copy(cameraGranted = camera, notificationsGranted = notifications) }
+    }
+
+    fun setCameraGranted(granted: Boolean) {
+        _state.update { it.copy(cameraGranted = granted) }
+        if (granted) message("تم منح إذن الكاميرا للتطبيق والمتصفح")
+    }
+
+    fun setNotificationGranted(granted: Boolean) {
+        _state.update { it.copy(notificationsGranted = granted) }
+    }
+
+    fun loadCa() {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true) }
+            val info = withContext(Dispatchers.IO) {
+                runCatching {
+                    val detail = localCa.info()
+                    CaUi(detail.subject, detail.sha256, detail.notAfter, detail.pem, detail.der)
+                }.onFailure {
+                    LogBus.add("ca", "${it.javaClass.simpleName}: ${it.message}")
+                }.getOrNull()
+            }
+            _state.update { it.copy(ca = info, busy = false) }
+        }
+    }
+
+    fun toggleChromeSkin() {
+        val value = !_state.value.chromeSkin
+        prefs.chromeSkin = value
+        _state.update { it.copy(chromeSkin = value) }
+    }
+
+    fun setThemeMode(mode: Int) {
+        prefs.themeMode = mode
+        _state.update { it.copy(themeMode = mode) }
+    }
+
+    fun navigate(screen: Screen) {
+        _state.update { it.copy(screen = screen) }
+    }
+
+    fun message(text: String) {
+        _state.update { it.copy(message = text) }
+    }
+
+    fun clearMessage() {
+        _state.update { it.copy(message = null) }
+    }
+
+    fun setProxyPort(port: Int) {
+        val safe = port.coerceIn(1024, 65535)
+        prefs.lastPort = safe
+        _state.update { it.copy(proxyPort = safe) }
+    }
+
+    /** Non-null when Android still needs the user to approve the VPN. */
+    fun prepareVpnIntent(): Intent? = runCatching { vpn.prepare() }.getOrNull()
+
+    /** Only call after consent, or when [prepareVpnIntent] returned null. */
+    fun startVpnNow() {
+        val port = _state.value.proxyPort
+        prefs.lastPort = port
+        vpn.startVpn(port)
+        message("جارٍ تشغيل VPN والوكيل المحلي على المنفذ $port…")
+    }
+
+    fun startProxyNow() {
+        val port = _state.value.proxyPort
+        prefs.lastPort = port
+        vpn.startProxyOnly(port)
+        message("جارٍ تشغيل الوكيل المحلي فقط على المنفذ $port…")
+    }
+
+    fun onVpnDenied() {
+        message("لم يتم منح إذن VPN — لن يبدأ الالتقاط. وافق على نافذة النظام ثم أعد المحاولة.")
+    }
+
+    fun stopCapture() {
+        vpn.stop()
+        message("جارٍ إيقاف الالتقاط…")
+    }
+
+    fun openChrome(url: String = target) {
+        if (!_state.value.running) {
+            message("شغّل VPN أو الوكيل أولًا من شاشة VPN، ثم افتح Chrome")
+            return
+        }
+        vpn.openChrome(url)
+    }
+
+    fun openExternal(url: String) = vpn.openExternal(url)
+
+    fun openWifiSettings() = vpn.openWifiSettings()
+
+    fun openSecuritySettings() = vpn.openSecuritySettings()
+
+    fun addSession(session: CapturedSession) {
+        if (!isUseful(session)) return
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) { repository.upsert(session) }
+            _state.update {
+                it.copy(
+                    sessions = updated,
+                    message = "تم التقاط جلسة من ${session.site}"
+                )
+            }
+        }
+    }
+
+    fun applySession(session: CapturedSession) {
+        _state.update { it.copy(screen = Screen.Browser, pendingApply = session) }
+    }
+
+    fun consumePendingApply() {
+        _state.update { it.copy(pendingApply = null) }
+    }
+
+    fun deleteSession(id: String) {
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) { repository.delete(id) }
+            _state.update { it.copy(sessions = updated, message = "تم حذف الجلسة") }
+        }
+    }
+
+    fun clearSessions() {
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) { repository.clear() }
+            _state.update { it.copy(sessions = updated, message = "تم مسح كل الجلسات") }
+        }
+    }
+
+    fun importSessions(text: String) {
+        viewModelScope.launch {
+            val parsed = withContext(Dispatchers.IO) { SessionJson.decode(text) }
+            if (parsed.isEmpty()) {
+                message("الملف لا يحتوي على جلسات صالحة")
+                return@launch
+            }
+            val updated = withContext(Dispatchers.IO) { repository.import(text) }
+            _state.update {
+                it.copy(sessions = updated, message = "تم استيراد ${parsed.size} جلسة")
+            }
+        }
+    }
+
+    fun saveCaToDownloads() {
+        val ca = _state.value.ca ?: return message("لم تُنشأ الشهادة بعد")
+        val location = FileExporter.save(
+            getApplication(),
+            "HackerZ24-CA.crt",
+            "application/x-x509-ca-cert",
+            ca.der
+        )
+        message(if (location != null) "تم حفظ الشهادة في $location" else "تعذر حفظ الشهادة — استخدم «مشاركة»")
+    }
+
+    fun shareCa() {
+        val ca = _state.value.ca ?: return message("لم تُنشأ الشهادة بعد")
+        CaManager.share(getApplication(), ca.der)
+    }
+
+    fun copyCaPem() {
+        val ca = _state.value.ca ?: return message("لم تُنشأ الشهادة بعد")
+        copyText(ca.pem, "تم نسخ الشهادة بصيغة PEM")
+    }
+
+    fun exportAllSessions() {
+        val sessions = _state.value.sessions
+        if (sessions.isEmpty()) return message("لا توجد جلسات للتصدير")
+        val name = "HackerZ24-sessions-${stamp()}.json"
+        val bytes = SessionJson.encode(sessions).toByteArray(Charsets.UTF_8)
+        val location = FileExporter.save(getApplication(), name, "application/json", bytes)
+        message(if (location != null) "تم تصدير ${sessions.size} جلسة إلى $location" else "تعذر التصدير")
+    }
+
+    fun exportSession(session: CapturedSession) {
+        val name = "HackerZ24-session-${stamp()}.json"
+        val bytes = SessionJson.shareText(session, includeSecrets = true)
+            .toByteArray(Charsets.UTF_8)
+        val location = FileExporter.save(getApplication(), name, "application/json", bytes)
+        message(if (location != null) "تم حفظ الجلسة في $location" else "تعذر الحفظ")
+    }
+
+    fun shareSession(session: CapturedSession) {
+        FileExporter.share(
+            getApplication(),
+            "HackerZ24-session-${stamp()}.json",
+            "application/json",
+            SessionJson.shareText(session, includeSecrets = true).toByteArray(Charsets.UTF_8)
+        )
+    }
+
+    fun copySession(session: CapturedSession) {
+        copyText(
+            SessionJson.shareText(session, includeSecrets = true),
+            "تم نسخ بيانات الجلسة"
+        )
+    }
+
+    fun copyText(text: String, note: String) {
+        runCatching {
+            val manager = getApplication<Application>()
+                .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            manager.setPrimaryClip(ClipData.newPlainText("Hacker Z24", text))
+            message(note)
+        }.onFailure { message("تعذر النسخ: ${it.message}") }
+    }
+
+    fun clearWebViewData() {
+        val context = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                CookieManager.getInstance().removeAllCookies(null)
+                CookieManager.getInstance().flush()
+                WebStorage.getInstance().deleteAllData()
+                WebViewDatabase.getInstance(context).clearHttpAuthUsernamePassword()
+                context.cacheDir.deleteRecursively()
+                context.externalCacheDir?.deleteRecursively()
+            }.onFailure { LogBus.add("webview", "clear: ${it.message}") }
+            withContext(Dispatchers.Main) {
+                message("تم مسح كوكيز المتصفح والبيانات المؤقتة")
+            }
+        }
+    }
+
+    fun log(tag: String, text: String) = LogBus.add(tag, text)
+
+    fun openUrlExternally(url: String) {
+        runCatching {
+            getApplication<Application>().startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure { message("تعذر فتح الرابط") }
+    }
+
+    fun isTargetHost(host: String): Boolean = CaptureParser.isTarget(host)
+
+    private fun stamp(): String =
+        SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+
+    private fun isUseful(session: CapturedSession): Boolean {
+        if (session.isCompleteBinding || session.hasLogin) return true
+        val names = setOf(
+            "mdk", "device_key", "met_device_key", "device_id",
+            "phpsessid", "ci_session", "laravel_session", "met_session", "token"
+        )
+        if (session.cookies.any { it.name.lowercase() in names }) return true
+        return session.fields.keys.any { it.lowercase() in names }
+    }
 }

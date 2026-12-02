@@ -1,3 +1,28 @@
-.gradle/ build/ **/build/ local.properties !local.properties.example
-*.apk *.aab *.dex *.class *.jks *.keystore *.p12 *.pem *.key ca.pem ca.key
-.idea/ *.iml .vscode/ .DS_Store *.kotlin_module
+# Gradle / build output
+.gradle/
+build/
+**/build/
+local.properties
+
+# Keep the template
+!local.properties.example
+
+# Binaries and signing material
+*.apk
+*.aab
+*.dex
+*.class
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+ca.pem
+ca.key
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+*.kotlin_module

@@ -3,36 +3,129 @@ package com.example.hackerz24.data
 import android.content.Context
 import com.example.hackerz24.model.CapturedSession
 import com.example.hackerz24.model.Cookie
-import org.json.JSONArray
+import com.example.hackerz24.model.SessionJson
 import java.io.File
 
-/** Encrypted local store; nothing leaves device. */
-class SessionRepository(context: Context) {
-    private val file = File(context.applicationContext.filesDir, "sessions.enc")
+/**
+ * Single encrypted local store shared by the UI and the VPN/proxy service.
+ * Nothing is uploaded anywhere.
+ */
+class SessionRepository private constructor(context: Context) {
+
+    private val file = File(context.filesDir, "sessions.enc")
     private val crypto = KeystoreCrypto()
 
-    fun load(): List<CapturedSession> = try {
-        if (!file.exists()) emptyList() else parse(String(crypto.decrypt(file.readBytes()), Charsets.UTF_8))
-    } catch (_: Exception) { emptyList() }
+    fun load(): List<CapturedSession> = synchronized(LOCK) { loadUnlocked() }
 
-    fun save(list: List<CapturedSession>) = try {
-        if (list.isEmpty()) file.delete() else file.writeBytes(crypto.encrypt(toJson(list).toString().toByteArray(Charsets.UTF_8)))
-    } catch (_: Exception) {}
+    fun save(list: List<CapturedSession>) = synchronized(LOCK) { saveUnlocked(list) }
 
-    private fun toJson(list: List<CapturedSession>) = JSONArray().also { arr ->
-        list.forEach { s -> arr.put(org.json.JSONObject().apply {
-            put("id", s.id); put("site", s.site); put("device_key", s.deviceKey); put("mdk", s.deviceKey); put("device_id", s.deviceId)
-            put("user_agent", s.userAgent); put("device_type", s.deviceType); put("os_version", s.osVersion)
-            put("num_id", s.numId); put("password", s.password); put("captured_at", s.capturedAtMillis); put("source", s.source)
-            put("cookies", JSONArray().also { c -> s.cookies.forEach { c.put(org.json.JSONObject().apply { put("name", it.name); put("value", it.value); put("domain", it.domain); put("path", it.path) }) } })
-        }) }
+    /**
+     * Adds a capture, merging it into a recent/related record instead of
+     * creating a noisy duplicate for every request.
+     */
+    fun upsert(session: CapturedSession): List<CapturedSession> = synchronized(LOCK) {
+        val list = loadUnlocked()
+        val index = list.indexOfFirst { existing ->
+            existing.site.equals(session.site, ignoreCase = true) && (
+                (session.deviceKey.isNotBlank() && session.deviceId.isNotBlank() &&
+                    existing.deviceKey == session.deviceKey && existing.deviceId == session.deviceId) ||
+                    (existing.source == session.source &&
+                        kotlin.math.abs(existing.capturedAtMillis - session.capturedAtMillis) < 20_000 &&
+                        (session.deviceKey.isBlank() || existing.deviceKey == session.deviceKey))
+                )
+        }
+        val merged = if (index >= 0) merge(list[index], session) else session
+        val out = (list.filterIndexed { i, _ -> i != index } + merged)
+            .sortedByDescending { it.capturedAtMillis }
+        saveUnlocked(out)
+        out
     }
 
-    private fun parse(json: String): List<CapturedSession> {
-        val arr = JSONArray(json); val out = mutableListOf<CapturedSession>()
-        for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); val cookies = mutableListOf<Cookie>()
-            o.optJSONArray("cookies")?.let { c -> for (j in 0 until c.length()) { val x = c.getJSONObject(j); cookies.add(Cookie(x.optString("name"), x.optString("value"), x.optString("domain"), x.optString("path", "/"))) } }
-            out.add(CapturedSession(o.optString("id"), o.optString("site"), o.optString("device_key", o.optString("mdk")), o.optString("device_id"), o.optString("user_agent"), cookies, o.optString("device_type"), o.optString("os_version"), o.optString("num_id"), o.optString("password"), o.optLong("captured_at"), o.optString("source", "webview"))) }
-        return out
+    fun delete(id: String): List<CapturedSession> = synchronized(LOCK) {
+        val out = loadUnlocked().filterNot { it.id == id }
+        saveUnlocked(out)
+        out
+    }
+
+    fun clear(): List<CapturedSession> = synchronized(LOCK) {
+        saveUnlocked(emptyList())
+        emptyList()
+    }
+
+    fun import(text: String): List<CapturedSession> = synchronized(LOCK) {
+        val imported = SessionJson.decode(text)
+        if (imported.isEmpty()) return@synchronized loadUnlocked()
+        var list = loadUnlocked()
+        imported.forEach { incoming ->
+            val index = list.indexOfFirst {
+                it.site.equals(incoming.site, ignoreCase = true) &&
+                    it.deviceKey == incoming.deviceKey && it.deviceId == incoming.deviceId &&
+                    (incoming.deviceKey.isNotBlank() || incoming.deviceId.isNotBlank())
+            }
+            list = if (index >= 0) {
+                list.filterIndexed { i, _ -> i != index } + merge(list[index], incoming)
+            } else {
+                list + incoming
+            }
+        }
+        val out = list.sortedByDescending { it.capturedAtMillis }
+        saveUnlocked(out)
+        out
+    }
+
+    private fun loadUnlocked(): List<CapturedSession> = try {
+        if (!file.exists()) emptyList() else SessionJson.decode(
+            String(crypto.decrypt(file.readBytes()), Charsets.UTF_8)
+        )
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun saveUnlocked(list: List<CapturedSession>) {
+        try {
+            if (list.isEmpty()) {
+                file.delete()
+            } else {
+                file.writeBytes(crypto.encrypt(SessionJson.encode(list).toByteArray(Charsets.UTF_8)))
+            }
+        } catch (_: Exception) {
+            // A failed write must never crash the app.
+        }
+    }
+
+    private fun merge(old: CapturedSession, new: CapturedSession): CapturedSession {
+        val cookies = linkedMapOf<String, Cookie>()
+        old.cookies.forEach { cookies["${it.name}@${it.domain}"] = it }
+        new.cookies.forEach { cookies["${it.name}@${it.domain}"] = it }
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(old.fields)
+            putAll(new.fields)
+        }
+        return old.copy(
+            deviceKey = new.deviceKey.ifBlank { old.deviceKey },
+            deviceId = new.deviceId.ifBlank { old.deviceId },
+            userAgent = new.userAgent.ifBlank { old.userAgent },
+            cookies = cookies.values.toList(),
+            deviceType = new.deviceType.ifBlank { old.deviceType },
+            osVersion = new.osVersion.ifBlank { old.osVersion },
+            numId = new.numId.ifBlank { old.numId },
+            password = new.password.ifBlank { old.password },
+            capturedAtMillis = maxOf(old.capturedAtMillis, new.capturedAtMillis),
+            source = new.source.ifBlank { old.source },
+            url = new.url.ifBlank { old.url },
+            fields = fields
+        )
+    }
+
+    companion object {
+        private val LOCK = Any()
+
+        @Volatile
+        private var instance: SessionRepository? = null
+
+        fun get(context: Context): SessionRepository =
+            instance ?: synchronized(this) {
+                instance ?: SessionRepository(context.applicationContext).also { instance = it }
+            }
     }
 }

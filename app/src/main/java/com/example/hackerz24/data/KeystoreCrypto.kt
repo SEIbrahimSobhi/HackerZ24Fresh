@@ -8,16 +8,48 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** AES-256-GCM; key in Android Keystore; output = 12-byte IV || ciphertext. */
-class KeystoreCrypto(private val alias: String = "hackerz24_key") {
-    private val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    private fun key(): SecretKey {
-        (ks.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
-        val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        kg.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
-        return kg.generateKey()
+/**
+ * AES-256-GCM with the key stored in the Android Keystore.
+ * Output format: 1 byte IV length || IV || ciphertext+tag.
+ */
+class KeystoreCrypto(private val alias: String = "hackerz24_data_key") {
+
+    // Lazy: constructing the repository must never touch the Keystore on the UI thread.
+    private val keyStore: KeyStore by lazy {
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     }
-    fun encrypt(p: ByteArray): ByteArray { val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, key()); return c.iv + c.doFinal(p) }
-    fun decrypt(b: ByteArray): ByteArray { val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b.copyOfRange(0, 12))); return c.doFinal(b.copyOfRange(12, b.size)) }
+
+    private fun secretKey(): SecretKey {
+        (keyStore.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                alias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    fun encrypt(plain: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(plain)
+        return byteArrayOf(iv.size.toByte()) + iv + encrypted
+    }
+
+    fun decrypt(data: ByteArray): ByteArray {
+        require(data.size > 2) { "Encrypted payload is too short" }
+        val ivLength = data[0].toInt() and 0xFF
+        require(ivLength in 12..16 && data.size > 1 + ivLength) { "Invalid IV" }
+        val iv = data.copyOfRange(1, 1 + ivLength)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
+        return cipher.doFinal(data.copyOfRange(1 + ivLength, data.size))
+    }
 }
