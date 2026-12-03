@@ -181,7 +181,7 @@ private fun buildWebView(
     }
 
     controller.pendingSession?.let { session ->
-        SessionApplier.apply(webView, session)
+        SessionApplier.apply(webView, session, controller.pendingSessionTrigger)
         controller.pendingSession = null
     }
     webView.loadUrl(controller.url.ifBlank { BrowserController.START_URL })

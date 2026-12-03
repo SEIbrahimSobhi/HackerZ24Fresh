@@ -19,6 +19,7 @@ class BrowserController {
 
     var webView: WebView? = null
     var pendingSession: CapturedSession? = null
+    var pendingSessionTrigger: String = "manual"
     private var pendingPermission: PermissionRequest? = null
 
     var url by mutableStateOf(START_URL)
@@ -145,12 +146,13 @@ class BrowserController {
         }
     }
 
-    fun applySession(session: CapturedSession) {
+    fun applySession(session: CapturedSession, trigger: String = "manual") {
         val view = webView
         if (view == null) {
             pendingSession = session
+            pendingSessionTrigger = trigger
         } else {
-            SessionApplier.apply(view, session)
+            SessionApplier.apply(view, session, trigger)
         }
     }
 

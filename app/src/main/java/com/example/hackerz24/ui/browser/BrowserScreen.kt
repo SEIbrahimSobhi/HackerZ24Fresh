@@ -107,12 +107,14 @@ fun BrowserScreen(
 
     LaunchedEffect(state.pendingApply) {
         val pending = state.pendingApply ?: return@LaunchedEffect
+        val trigger = state.pendingApplyTrigger
         if (controller.webView != null) {
-            controller.applySession(pending)
+            controller.applySession(pending, trigger)
             vm.consumePendingApply()
-            vm.message("تم تطبيق الجلسة على المتصفح")
+            if (trigger != "auto") vm.message("تم تطبيق الجلسة على المتصفح")
         } else {
             controller.pendingSession = pending
+            controller.pendingSessionTrigger = trigger
             vm.consumePendingApply()
         }
     }

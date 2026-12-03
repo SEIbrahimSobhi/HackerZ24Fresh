@@ -43,6 +43,7 @@ import androidx.lifecycle.lifecycleScope
 import com.example.hackerz24.model.Annotation
 import com.example.hackerz24.ui.browser.BrowserController
 import com.example.hackerz24.ui.browser.BrowserScreen
+import com.example.hackerz24.ui.components.ApplyReportDialog
 import com.example.hackerz24.ui.components.CaptureBadge
 import com.example.hackerz24.ui.components.DrawerContent
 import com.example.hackerz24.ui.components.EmptyState
@@ -315,6 +316,8 @@ fun AppRoot(vm: HackerZ24ViewModel) {
                                             session = session,
                                             annotations = state.annotations,
                                             showAdvanced = state.showAdvanced,
+                                            report = state.applyReport,
+                                            onReapply = { vm.reapplySession(session) },
                                             onValue = { vm.openValueDetail(it) },
                                             onCookie = { vm.openCookieDetail(it) },
                                         )
@@ -398,6 +401,23 @@ fun AppRoot(vm: HackerZ24ViewModel) {
                     .statusBarsPadding()
                     .padding(top = 8.dp),
             )
+
+            // Explain why a replay worked (or not). Automatic successful applies
+            // stay silent so the Chrome flow is not interrupted; failures and
+            // manual applies always show the report.
+            val report = state.applyReport
+            if (report != null && !(report.isAuto && report.isFullyApplied)) {
+                ApplyReportDialog(
+                    report = report,
+                    session = state.sessions.firstOrNull { it.id == report.sessionId },
+                    onReapply = { target -> vm.reapplySession(target) },
+                    onOpenPortal = {
+                        vm.dismissApplyReport()
+                        vm.navigate(Screen.Browser)
+                    },
+                    onDismiss = { vm.dismissApplyReport() },
+                )
+            }
         }
     }
 }

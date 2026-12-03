@@ -22,10 +22,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.hackerz24.model.Annotation
 import com.example.hackerz24.model.CapturedSession
 import com.example.hackerz24.model.Cookie
+import com.example.hackerz24.session.ApplyOutcome
+import com.example.hackerz24.session.ApplyReport
+import com.example.hackerz24.ui.components.KeyValueRow
 
 /**
  * Row-level detail screens: every captured value and every cookie gets its own
@@ -39,6 +43,8 @@ object SessionDetailScreen {
         session: CapturedSession,
         annotations: Map<String, Annotation>,
         showAdvanced: Boolean,
+        report: ApplyReport?,
+        onReapply: () -> Unit,
         onValue: (String) -> Unit,
         onCookie: (String) -> Unit,
     ) {
@@ -52,6 +58,9 @@ object SessionDetailScreen {
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
+            }
+            item {
+                ApplyDiagnosticsCard(session = session, report = report, onReapply = onReapply)
             }
             items(session.fields.toList().filter { (key, _) ->
                 showAdvanced || !key.equals("device_id", true)
@@ -71,6 +80,73 @@ object SessionDetailScreen {
                     annotated = annotations.containsKey("cookie:${cookie.name}@${cookie.domain}"),
                     onClick = { onCookie("${cookie.name}@${cookie.domain}") },
                 )
+            }
+        }
+    }
+
+    @Composable
+    private fun ApplyDiagnosticsCard(
+        session: CapturedSession,
+        report: ApplyReport?,
+        onReapply: () -> Unit,
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("تشخيص التطبيق", style = MaterialTheme.typography.titleMedium)
+                val own = report?.takeIf { it.sessionId == session.id }
+                if (own == null) {
+                    Text(
+                        "لم تُطبَّق هذه الجلسة بعد على المتصفح الداخلي. " +
+                            "استخدم الزر أدناه لتطبيقها مع تنظيف بيانات المتصفح القديمة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    val color = when (own.outcome) {
+                        ApplyOutcome.APPLIED -> MaterialTheme.colorScheme.primary
+                        ApplyOutcome.PARTIAL -> MaterialTheme.colorScheme.tertiary
+                        ApplyOutcome.FAILED -> MaterialTheme.colorScheme.error
+                    }
+                    Text(
+                        "آخر تطبيق: ${own.outcomeLabel()}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = color,
+                    )
+                    KeyValueRow(
+                        "الكوكيز",
+                        "${own.cookiesPlanned} مطلوبة · ${own.cookiesAccepted} مقبولة · " +
+                            "${own.cookiesVisible} ظاهرة",
+                    )
+                    if (!own.userAgentApplied) {
+                        KeyValueRow("User-Agent", "غير موجود في الجلسة")
+                    }
+                    if (own.missingCookies.isNotEmpty()) {
+                        KeyValueRow(
+                            "كوكيز لم تظهر",
+                            own.missingCookies.joinToString("، "),
+                            mono = true,
+                            maxLines = 3,
+                        )
+                    }
+                    if (own.notes.isNotEmpty()) {
+                        Text(
+                            own.notes.joinToString("\n") { "• $it" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = color,
+                        )
+                    }
+                }
+                Button(onClick = onReapply, modifier = Modifier.fillMaxWidth()) {
+                    Text("تنظيف وإعادة تطبيق")
+                }
             }
         }
     }

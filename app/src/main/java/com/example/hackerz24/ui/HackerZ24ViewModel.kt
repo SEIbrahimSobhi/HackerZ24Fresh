@@ -25,6 +25,8 @@ import com.example.hackerz24.data.SessionRepository
 import com.example.hackerz24.model.Annotation
 import com.example.hackerz24.model.CapturedSession
 import com.example.hackerz24.model.SessionJson
+import com.example.hackerz24.session.ApplyDiagnostics
+import com.example.hackerz24.session.ApplyReport
 import com.example.hackerz24.vpn.CaManager
 import com.example.hackerz24.vpn.CaptureVpnController
 import com.example.hackerz24.vpn.LocalCa
@@ -63,6 +65,9 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         val message: String? = null,
         val ca: CaUi? = null,
         val pendingApply: CapturedSession? = null,
+        /** "auto", "switch" or "manual"; decides whether the report is shown automatically. */
+        val pendingApplyTrigger: String = "manual",
+        val applyReport: ApplyReport? = null,
         val busy: Boolean = false,
         // Chrome skin extras
         val bottomOmnibox: Boolean = true,
@@ -162,7 +167,7 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
                     val key = captured.deviceKey + "|" + captured.cookies.size
                     if (key != lastAutoAppliedKey) {
                         lastAutoAppliedKey = key
-                        _state.update { it.copy(pendingApply = captured) }
+                        _state.update { it.copy(pendingApply = captured, pendingApplyTrigger = "auto") }
                     }
                 }
 
@@ -175,6 +180,11 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
                     message("تم سحب mdk بنجاح — أُغلق VPN تلقائيًا. يمكنك الآن استخدام الجلسة بشكل طبيعي.")
                     LogBus.add("capture", "auto-stopped VPN after stable mdk capture")
                 }
+            }
+        }
+        viewModelScope.launch {
+            ApplyDiagnostics.last.collect { report ->
+                _state.update { it.copy(applyReport = report) }
             }
         }
         viewModelScope.launch {
@@ -438,10 +448,12 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun applySession(session: CapturedSession) {
+        ApplyDiagnostics.clear()
         _state.update {
             it.copy(
                 screen = Screen.Browser,
                 pendingApply = session,
+                pendingApplyTrigger = "manual",
                 activeSessionId = session.id,
             )
         }
@@ -454,30 +466,53 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun switchSession(session: CapturedSession) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    // removeAllCookies is async; wait briefly so the old account's
-                    // cookies are gone before the new session is replayed.
-                    val latch = java.util.concurrent.CountDownLatch(1)
-                    CookieManager.getInstance().removeAllCookies { latch.countDown() }
-                    latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
-                    CookieManager.getInstance().flush()
-                    WebStorage.getInstance().deleteAllData()
-                    WebViewDatabase.getInstance(getApplication())
-                        .clearHttpAuthUsernamePassword()
-                }.onFailure { LogBus.add("session", "switch clean: ${it.message}") }
-            }
-            withContext(Dispatchers.Main) {
-                _state.update {
-                    it.copy(
-                        screen = Screen.Browser,
-                        pendingApply = session,
-                        activeSessionId = session.id,
-                        message = "تم تنظيف الجلسة السابقة وتطبيق الجلسة الجديدة",
-                    )
-                }
+            cleanBrowserContext()
+            presentForApply(session, "switch", "تم تنظيف الجلسة السابقة وتطبيق الجلسة الجديدة")
+        }
+    }
+
+    /** Cleanup + replay for the "why was it not applied?" diagnostic flow. */
+    fun reapplySession(session: CapturedSession) {
+        viewModelScope.launch {
+            cleanBrowserContext()
+            presentForApply(session, "manual", "تم تنظيف بيانات المتصفح وإعادة تطبيق الجلسة")
+        }
+    }
+
+    private suspend fun cleanBrowserContext() {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                // removeAllCookies is async; wait briefly so the old account's
+                // cookies are gone before the new session is replayed.
+                val latch = java.util.concurrent.CountDownLatch(1)
+                CookieManager.getInstance().removeAllCookies { latch.countDown() }
+                latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                CookieManager.getInstance().flush()
+                WebStorage.getInstance().deleteAllData()
+                WebViewDatabase.getInstance(getApplication())
+                    .clearHttpAuthUsernamePassword()
+            }.onFailure { LogBus.add("session", "switch clean: ${it.message}") }
+        }
+    }
+
+    private suspend fun presentForApply(session: CapturedSession, trigger: String, message: String) {
+        ApplyDiagnostics.clear()
+        withContext(Dispatchers.Main) {
+            _state.update {
+                it.copy(
+                    screen = Screen.Browser,
+                    pendingApply = session,
+                    pendingApplyTrigger = trigger,
+                    activeSessionId = session.id,
+                    message = message,
+                )
             }
         }
+    }
+
+    fun dismissApplyReport() {
+        ApplyDiagnostics.clear()
+        _state.update { it.copy(applyReport = null) }
     }
 
     fun consumePendingApply() {
