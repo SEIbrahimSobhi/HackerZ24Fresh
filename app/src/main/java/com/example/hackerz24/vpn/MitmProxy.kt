@@ -77,7 +77,8 @@ class MitmProxy(
 
     private fun handle(client: Socket) {
         try {
-            client.soTimeout = 20_000
+            client.tcpNoDelay = true
+            client.soTimeout = IDLE_TIMEOUT_MS
             val input = BufferedInputStream(client.getInputStream(), 32_768)
             val head = readHeaderBlock(input) ?: return
             val lines = head.split("\r\n")
@@ -101,6 +102,15 @@ class MitmProxy(
             } else {
                 handlePlain(client, input, parts, lines.drop(1))
             }
+        } catch (t: java.net.SocketTimeoutException) {
+            // Idle keep-alive connection: harmless, Chrome will reconnect.
+        } catch (t: javax.net.ssl.SSLHandshakeException) {
+            // The browser rejected our local CA. This is exactly the
+            // "الاتصال غير خاص" case, so explain it instead of staying silent.
+            LogBus.add(
+                "proxy",
+                "فشل توثيق الشهادة مع المتصفح — ثبّت الشهادة كـ CA ثم أغلق Chrome تمامًا وأعد فتحه (${t.message})"
+            )
         } catch (t: Throwable) {
             // Normal disconnects are expected; log only unexpected failures.
             if (t !is java.net.SocketException && t !is javax.net.ssl.SSLException) {
@@ -130,7 +140,16 @@ class MitmProxy(
         ssl.sslParameters = ssl.sslParameters.apply {
             applicationProtocols = arrayOf("http/1.1")
         }
-        ssl.startHandshake()
+        try {
+            ssl.startHandshake()
+        } catch (t: Throwable) {
+            LogBus.add(
+                "proxy",
+                "تعذر إنشاء نفق TLS لـ $sni — غالبًا الشهادة غير موثوقة في Chrome (${t.message})"
+            )
+            runCatching { ssl.close() }
+            return
+        }
 
         try {
             val clientInput = BufferedInputStream(ssl.inputStream, 32_768)
@@ -140,7 +159,13 @@ class MitmProxy(
             // opening a fresh origin connection per request, but keeping the
             // client-side TLS alive, avoids a handshake per resource.
             while (true) {
-                val requestHead = readHeaderBlock(clientInput) ?: break
+                val requestHead = try {
+                    readHeaderBlock(clientInput) ?: break
+                } catch (t: java.net.SocketTimeoutException) {
+                    break
+                } catch (t: java.io.IOException) {
+                    break
+                }
                 val requestLines = requestHead.split("\r\n")
                 if (requestLines.isEmpty()) break
                 val requestParts = requestLines.first().split(" ")
@@ -157,7 +182,13 @@ class MitmProxy(
                     null
                 }
 
-                val origin = openTlsOrigin(host, port)
+                val origin = try {
+                    openTlsOrigin(host, port)
+                } catch (t: Throwable) {
+                    LogBus.add("proxy", "تعذر الاتصال بالمصدر $host:$port — ${t.message}")
+                    runCatching { writeBadGateway(clientOutput) }
+                    break
+                }
                 try {
                     writeRequest(origin.outputStream, method, path, version, headers, body, host)
                     val originInput = BufferedInputStream(origin.inputStream, 32_768)
@@ -174,6 +205,10 @@ class MitmProxy(
                     copyResponseBody(responseHead, responseHeaders, method, originInput, clientOutput)
                     clientOutput.flush()
                     if (connectionCloses(responseHead, responseHeaders)) break
+                } catch (t: Throwable) {
+                    LogBus.add("proxy", "خطأ أثناء تمرير $method $path — ${t.message}")
+                    runCatching { writeBadGateway(clientOutput) }
+                    break
                 } finally {
                     runCatching { origin.close() }
                 }
@@ -212,9 +247,10 @@ class MitmProxy(
         }
 
         val origin = Socket()
-        origin.connect(InetSocketAddress(host, port), 15_000)
-        origin.soTimeout = 20_000
         try {
+            origin.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+            origin.soTimeout = READ_TIMEOUT_MS
+            origin.tcpNoDelay = true
             writeRequest(origin.outputStream, method, path, version, headers, body, host)
             val originInput = BufferedInputStream(origin.inputStream, 32_768)
             val responseHead = readHeaderBlock(originInput) ?: return
@@ -230,6 +266,9 @@ class MitmProxy(
                 copyResponseBody(responseHead, responseHeaders, method, originInput, this)
                 flush()
             }
+        } catch (t: Throwable) {
+            LogBus.add("proxy", "تعذر تمرير طلب HTTP إلى $host — ${t.message}")
+            runCatching { writeBadGateway(client.getOutputStream()) }
         } finally {
             runCatching { origin.close() }
         }
@@ -313,8 +352,9 @@ class MitmProxy(
 
     private fun openTlsOrigin(host: String, port: Int): SSLSocket {
         val raw = Socket()
-        raw.connect(InetSocketAddress(host, port), 15_000)
-        raw.soTimeout = 20_000
+        raw.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+        raw.soTimeout = READ_TIMEOUT_MS
+        raw.tcpNoDelay = true
         val ssl = SSLContext.getDefault().socketFactory
             .createSocket(raw, host, port, true) as SSLSocket
         ssl.useClientMode = true
@@ -330,8 +370,9 @@ class MitmProxy(
     private fun relayRaw(client: Socket, clientInput: InputStream, host: String, port: Int) {
         val origin = Socket()
         try {
-            origin.connect(InetSocketAddress(host, port), 15_000)
+            origin.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
             origin.soTimeout = 0
+            origin.tcpNoDelay = true
             val elevator = Thread({
                 runCatching {
                     copy(clientInput, origin.outputStream)
@@ -343,9 +384,23 @@ class MitmProxy(
                 client.shutdownOutput()
             }
             runCatching { elevator.join(1_500) }
+        } catch (t: Throwable) {
+            LogBus.add("proxy", "تعذر تمرير نفق $host:$port — ${t.message}")
         } finally {
             runCatching { origin.close() }
         }
+    }
+
+    /** Minimal error page so the browser fails fast instead of hanging. */
+    private fun writeBadGateway(output: OutputStream) {
+        val body = "Hacker Z24: upstream connection failed".toByteArray(Charsets.UTF_8)
+        val head = "HTTP/1.1 502 Bad Gateway\r\n" +
+            "Content-Type: text/plain; charset=utf-8\r\n" +
+            "Content-Length: ${body.size}\r\n" +
+            "Connection: close\r\n\r\n"
+        output.write(head.toByteArray(Charsets.ISO_8859_1))
+        output.write(body)
+        output.flush()
     }
 
     private fun writeRequest(
@@ -639,6 +694,9 @@ class MitmProxy(
     private companion object {
         const val MAX_HEADER = 65_536
         const val MAX_BODY = 16 * 1024 * 1024
+        const val CONNECT_TIMEOUT_MS = 12_000
+        const val READ_TIMEOUT_MS = 30_000
+        const val IDLE_TIMEOUT_MS = 45_000
         val CAPTURE_HEADER_NAMES = setOf(
             "mdk", "device_key", "met_device_key", "devicekey",
             "device_id", "deviceid", "met_device_id",
