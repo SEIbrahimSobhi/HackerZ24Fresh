@@ -52,6 +52,13 @@ class CapturedSessionTest {
     }
 
     @Test
+    fun `display title prefers label then mdk then id`() {
+        assertEquals("حسابي", session(deviceKey = "mdk-123").copy(label = "حسابي").displayTitle)
+        assertEquals("mdk-123", session(deviceKey = "mdk-123").displayTitle)
+        assertEquals("جلسة s1", session().displayTitle)
+    }
+
+    @Test
     fun `source label maps known sources`() {
         assertEquals("Chrome / VPN", session(source = "chrome-vpn").sourceLabel())
         assertEquals("WebView / نموذج", session(source = "webview-form").sourceLabel())

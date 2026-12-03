@@ -25,6 +25,7 @@ class SessionJsonTest {
         capturedAtMillis = 1_700_000_000_000,
         source = "chrome-vpn",
         url = "https://student.metmans.edu.eg/login",
+        label = "حسابي — الفصل الأول",
         fields = linkedMapOf(
             "device_id" to "dev-123",
             "ls_device_id" to "dev-123",
@@ -46,7 +47,15 @@ class SessionJsonTest {
         assertEquals("secret-pw", decoded.password)
         assertEquals(1_700_000_000_000, decoded.capturedAtMillis)
         assertEquals("chrome-vpn", decoded.source)
+        assertEquals("حسابي — الفصل الأول", decoded.label)
         assertEquals("dev-123", decoded.fields["device_id"])
+    }
+
+    @Test
+    fun `share encoding keeps the user label`() {
+        val shared = JSONObject("{\"items\":${SessionJson.encodeForShare(listOf(session()))}}")
+        val label = shared.getJSONArray("items").getJSONObject(0).getString("label")
+        assertEquals("حسابي — الفصل الأول", label)
     }
 
     @Test

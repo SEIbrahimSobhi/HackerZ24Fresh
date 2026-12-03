@@ -17,15 +17,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.hackerz24.model.CapturedSession
 import com.example.hackerz24.ui.HackerZ24ViewModel
+import com.example.hackerz24.ui.sessions.SessionFilter
+import com.example.hackerz24.ui.sessions.SessionQuery
 import com.example.hackerz24.ui.components.Callout
 import com.example.hackerz24.ui.components.EmptyState
 import com.example.hackerz24.ui.components.HzScaffold
@@ -70,9 +76,22 @@ fun SessionsScreen(
     var confirmClear by remember { mutableStateOf(false) }
     var pendingSwitch by remember { mutableStateOf<CapturedSession?>(null) }
     var pendingShare by remember { mutableStateOf<CapturedSession?>(null) }
+    var renameTarget by remember { mutableStateOf<CapturedSession?>(null) }
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(SessionFilter.ALL) }
+
+    val visible = remember(state.sessions, query, filter) {
+        SessionQuery.apply(state.sessions, query, filter)
+    }
+    val filtering = query.isNotBlank() || filter != SessionFilter.ALL
+    val title = if (filtering) {
+        "الجلسات (${visible.size}/${state.sessions.size})"
+    } else {
+        "الجلسات (${state.sessions.size})"
+    }
 
     HzScaffold(
-        title = "الجلسات (${state.sessions.size})",
+        title = title,
         onMenu = onMenu,
         actions = {
             IconButton(onClick = onImportFile) {
@@ -109,7 +128,37 @@ fun SessionsScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(state.sessions, key = { it.id }) { session ->
+                item(key = "search") {
+                    SearchAndFilters(
+                        query = query,
+                        filter = filter,
+                        onQuery = { query = it },
+                        onFilter = { filter = it },
+                    )
+                }
+                if (visible.isEmpty()) {
+                    item(key = "no-results") {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("لا توجد جلسات مطابقة", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "جرّب كلمة بحث أخرى أو أعد ضبط الفلاتر.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedButton(onClick = {
+                                query = ""
+                                filter = SessionFilter.ALL
+                            }) { Text("إعادة ضبط البحث") }
+                        }
+                    }
+                }
+                items(visible, key = { it.id }) { session ->
                     SessionCard(
                         session = session,
                         showAdvanced = state.showAdvanced,
@@ -129,6 +178,7 @@ fun SessionsScreen(
                             if (state.warnBeforeShare) pendingShare = session else vm.shareSession(session)
                         },
                         onExport = { vm.exportSession(session) },
+                        onRename = { renameTarget = session },
                         onDelete = { vm.deleteSession(session.id) }
                     )
                 }
@@ -232,6 +282,88 @@ fun SessionsScreen(
             }
         )
     }
+
+    renameTarget?.let { target ->
+        var name by remember(target.id) { mutableStateOf(target.label) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("تسمية الجلسة") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        label = { Text("اسم الجلسة") },
+                        placeholder = { Text("مثال: حسابي — الفصل الأول") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "الاسم يُحفظ محليًا ويظهر في القائمة والملفات المصدّرة. " +
+                            "اتركه فارغًا لاستخدام mdk أو معرّف الجلسة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.renameSession(target.id, name)
+                    renameTarget = null
+                }) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("إلغاء") }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SearchAndFilters(
+    query: String,
+    filter: SessionFilter,
+    onQuery: (String) -> Unit,
+    onFilter: (SessionFilter) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQuery,
+            singleLine = true,
+            label = { Text("بحث") },
+            placeholder = { Text("الاسم، mdk، رقم الهوية، الموقع") },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQuery("") }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "مسح البحث")
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            val options = listOf(
+                SessionFilter.ALL to "الكل",
+                SessionFilter.CHROME_VPN to "Chrome / VPN",
+                SessionFilter.WEBVIEW to "WebView",
+                SessionFilter.WITH_MDK to "مع mdk",
+                SessionFilter.WITHOUT_MDK to "بدون mdk",
+            )
+            options.forEach { (option, label) ->
+                FilterChip(
+                    selected = filter == option,
+                    onClick = { onFilter(option) },
+                    label = { Text(label) },
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -244,6 +376,7 @@ private fun SessionCard(
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onExport: () -> Unit,
+    onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -262,16 +395,22 @@ private fun SessionCard(
         ) {
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Pill(session.sourceLabel(), MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(8.dp))
+                Pill(session.sourceLabel(), MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f)) {
                     Text(
-                        session.site,
+                        session.displayTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        session.site,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -361,6 +500,11 @@ private fun SessionCard(
                     Icon(Icons.Outlined.Download, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(3.dp))
                     Text("حفظ")
+                }
+                OutlinedButton(onClick = onRename) {
+                    Icon(Icons.Outlined.Edit, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("تسمية")
                 }
                 OutlinedButton(onClick = onDelete) {
                     Icon(Icons.Outlined.Delete, null, Modifier.size(16.dp))

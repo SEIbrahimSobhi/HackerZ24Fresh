@@ -22,6 +22,7 @@ object SessionJson {
         put("captured_at", s.capturedAtMillis)
         put("source", s.source)
         put("url", s.url)
+        if (s.label.isNotBlank()) put("label", s.label)
         put("cookies", JSONArray().also { arr ->
             s.cookies.forEach { c ->
                 arr.put(JSONObject().apply {
@@ -72,6 +73,7 @@ object SessionJson {
             capturedAtMillis = o.optLong("captured_at", System.currentTimeMillis()),
             source = o.optString("source", "import"),
             url = o.optString("url"),
+            label = o.optString("label"),
             fields = fields
         )
     }

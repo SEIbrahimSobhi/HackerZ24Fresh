@@ -519,6 +519,18 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(pendingApply = null) }
     }
 
+    fun renameSession(id: String, label: String) {
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) { repository.rename(id, label) }
+            _state.update {
+                it.copy(
+                    sessions = updated,
+                    message = if (label.isBlank()) "تم مسح اسم الجلسة" else "تمت تسمية الجلسة: $label",
+                )
+            }
+        }
+    }
+
     fun deleteSession(id: String) {
         viewModelScope.launch {
             val updated = withContext(Dispatchers.IO) { repository.delete(id) }

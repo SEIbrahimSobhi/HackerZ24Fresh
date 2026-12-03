@@ -25,6 +25,8 @@ data class CapturedSession(
     val capturedAtMillis: Long = System.currentTimeMillis(),
     val source: String = "webview",
     val url: String = "",
+    /** Optional user-chosen name, kept local and carried in exports. */
+    val label: String = "",
     val fields: Map<String, String> = emptyMap()
 ) {
     /**
@@ -39,6 +41,12 @@ data class CapturedSession(
 
     val origin: String
         get() = if (site.startsWith("http")) site.trimEnd('/') else "https://${site.trimEnd('/')}"
+
+    /** What the session list shows first: user label, then mdk prefix, then id. */
+    val displayTitle: String
+        get() = label.ifBlank {
+            deviceKey.take(14).ifBlank { "جلسة ${id.take(6)}" }
+        }
 
     fun sourceLabel(): String = when (source) {
         "chrome-vpn" -> "Chrome / VPN"

@@ -65,6 +65,7 @@ object SessionMerger {
             capturedAtMillis = maxOf(old.capturedAtMillis, new.capturedAtMillis),
             source = new.source.ifBlank { old.source },
             url = new.url.ifBlank { old.url },
+            label = new.label.ifBlank { old.label },
             fields = fields,
         )
     }

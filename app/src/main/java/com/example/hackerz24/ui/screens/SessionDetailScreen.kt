@@ -54,7 +54,7 @@ object SessionDetailScreen {
         ) {
             item {
                 Text(
-                    "جلسة ${session.id.take(8)} — ${session.capturedAtMillis}",
+                    "${session.displayTitle} — ${session.capturedAtMillis}",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(vertical = 12.dp),
                 )

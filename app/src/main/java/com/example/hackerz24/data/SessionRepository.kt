@@ -45,6 +45,14 @@ class SessionRepository private constructor(context: Context) {
         out
     }
 
+    /** Sets or clears the user-visible name of one session. */
+    fun rename(id: String, label: String): List<CapturedSession> = synchronized(LOCK) {
+        val clean = label.trim()
+        val out = loadUnlocked().map { if (it.id == id) it.copy(label = clean) else it }
+        saveUnlocked(out)
+        out.sortedByDescending { it.capturedAtMillis }
+    }
+
     fun clear(): List<CapturedSession> = synchronized(LOCK) {
         saveUnlocked(emptyList())
         saveAnnotationsUnlocked(emptyMap())

@@ -129,6 +129,19 @@ class SessionMergerTest {
     }
 
     @Test
+    fun `merge keeps the user label and newer non blank label wins`() {
+        val old = session("old", deviceKey = "k").copy(label = "الاسم القديم")
+        assertEquals("الاسم القديم", SessionMerger.merge(old, session("new", deviceKey = "k")).label)
+        assertEquals(
+            "الاسم الجديد",
+            SessionMerger.merge(
+                old,
+                session("new", deviceKey = "k").copy(label = "الاسم الجديد"),
+            ).label,
+        )
+    }
+
+    @Test
     fun `merge never drops an existing mdk when new one is blank`() {
         val old = session("old", deviceKey = "keep-me")
         val merged = SessionMerger.merge(old, session("new", deviceKey = ""))
