@@ -8,16 +8,20 @@
 
 ---
 
-## ما الجديد في 1.2.0 (إصلاح المشاكل التي ذكرتها)
+## ما الجديد في 1.0.0 (الإصدار الأول)
 
-- التطبيق لم يعد يفتح Chrome تلقائيًا بعد تشغيل VPN؛ الزر يبقى معطّلًا حتى يعمل الالتقاط فعلًا.
-- الشهادة تُنشأ مرة واحدة وتُحفظ، وتظهر بياناتها، ويمكن **تثبيتها/حفظها في Downloads/مشاركتها/نسخ PEM** من شاشة الشهادة.
-- شهادة الخادم الداخلية صالحة 365 يومًا فقط حتى لا يرفضها Chrome.
-- واجهة Chrome أصبحت الوضع الافتراضي (ألوان Chrome + UA + شريط عنوان/قفل/تقدم/تبويب/⋮/شريط سفلي)، ويمكن إيقافها من الإعدادات.
-- قائمة جانبية كاملة بكل المزايا.
-- حماية من الانهيار: تسجيل آخر انهيار وعرضه في السجل، وعدم إسقاط التطبيق عند فشل التخزين أو خدمة الخلفية.
-- إصلاح معالجة استجابات `HEAD` و`204/304` و`Connection: close` في الوكيل.
-- التقاط قيم الربط أيضًا من هيدرات الطلب ومن النطاق `metmans.edu.eg` كاملًا.
+- **إصلاح شريط الواجهة:** لم يعد شريط العنوان/التبويبات يرسم فوق شريط إشعارات الهاتف أو الكاميرا الأمامية (معالجة صحيحة لـ Android 15 والحواف/النتوءات).
+- **التقاط تلقائي بدون ضغط أي زر** + علامة ✅ متحركة تظهر فور سحب الجلسة مع نص يوضح ما تم سحبه (`mdk` / `device_id` / كوكيز).
+- **زر رجوع آمن:** أول ضغطة لا تخرج من التطبيق؛ يرجع للشاشة السابقة أو لصفحة المتصفح، ثم ضغطة ثانية للخروج.
+- **صفحات تفاصيل لكل قيمة ولكل كوكي** مع حقل إدخال اختياري لكل عنصر (يُحفظ مشفرًا منفصلًا عن القيمة الأصلية ولا يعدّلها).
+- **استقبال الملفات:** فتح أو مشاركة ملفات القيم/الكوكيز (JSON، `Set-Cookie`، `cookies.txt`، `name=value`) مباشرة من تطبيقات أخرى أو من مدير الملفات.
+- **وضعان للواجهة:** المظهر العادي لـ Hacker Z24 هو الافتراضي، ومظهر Chrome الاختياري يشبه واجهة موجه Chrome (شريط كبسولة، قفل، تبويبات، قائمة إجراءات سفلية، صفحة تبويب جديدة، إمكانية نقل الشريط للأسفل وألوان Material You).
+- **تقوية الإصدار الأول:** R8 كامل، توقيع releases عبر keystore خاص بك، تحقق من بصمة التوقيع، `FLAG_SECURE` اختياري لمنع لقطات الشاشة، وتحذيرات سلامة بسيطة (توقيع/جذر/مصحّح).
+- **ما زال محفوظًا من 1.2.0:** لا فتح تلقائي لـ Chrome، شهادة قابلة للتثبيت/الحفظ/المشاركة/نسخ PEM، صلاحية 365 يومًا، قائمة جانبية، سجل انهيارات، ووكيل أكثر متانة.
+
+### ملاحظة صادقة حول Play Protect
+
+لا يمكن إزالة تحذير «تطبيق ضار / تثبيت على أي حال» من الكود وحده. Play Protect يقرر بناءً على التوقيع، السمعة، عدد المثبتين، والسلوك. التقليل يحدث عبر: توقيع Release ب keystore ثابت، R8، إزالة أي أذونات غير مستخدمة، والتوزيع عبر Play Console. إذا بقي التحذير على جهازك الشخصي فالخيار العملي هو «تثبيت على أي حال» أو إضافة التطبيق للاستثناءات. لا أعدك باختفائه تمامًا.
 
 ---
 
@@ -34,7 +38,7 @@
   - تثبيت الشهادة من داخل التطبيق عبر `KeyChain`.
   - حفظ الشهادة في `Download/` أو مشاركتها أو نسخ PEM.
 - **قائمة جانبية (Drawer)** بكل الشاشات: المتصفح، الجلسات، VPN، الشهادة، الدليل، الإعدادات، السجل، حول.
-- **واجهة Chrome** مفعّلة افتراضيًا (ألوان Chrome + UA مطابق + شريط عنوان وقفل وتقدم وعدّاد تبويبات وقائمة ⋮ وشريط سفلي)، ويمكن إيقافها من الإعدادات.
+- **وضعان للواجهة:** العادي هو الافتراضي؛ مظهر Chrome (ألوان + UA مطابق + شريط كبسولة وقفل وتقدم وعدّاد تبويبات وقائمة ⋮) يُفعّل من الإعدادات، مع خيار نقل الشريط للأسفل.
 - **Camera** على مستوى التطبيق وداخل WebView (`getUserMedia`).
 - **تخزين محلي مشفّر** للجلسات، بدون نسخ احتياطي سحابي.
 - **لا قراءة للحافظة ولا لصق ذكي ولا مراقبة clipboard** إطلاقًا.
@@ -109,6 +113,38 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 > إن ظهر أن `platforms;android-35` غير مثبت:
 > `sdkmanager "platforms;android-35" "build-tools;35.0.0"`
 
+### بناء Release موقّع (موصى به للتثبيت النهائي)
+
+أنشئ keystore مرة واحدة على جهازك (**لا ترفعه إلى GitHub أبدًا**):
+
+```bash
+keytool -genkeypair -v -keystore ~/hackerz24-release.jks \
+  -alias hackerz24 -keyalg RSA -keysize 2048 -validity 10000
+```
+
+ثم احسب بصمة SHA-256 للتوقيع ومررها للبناء حتى يعمل التحقق داخل التطبيق:
+
+```bash
+keytool -list -v -keystore ~/hackerz24-release.jks -alias hackerz24 \
+  | grep -i 'SHA256:' | awk '{print $2}' | tr -d ':'
+```
+
+```bash
+export JAVA_HOME=/opt/jdk-17
+export ANDROID_HOME=/home/kali/android-sdk
+export HZ24_KEYSTORE="$HOME/hackerz24-release.jks"
+export HZ24_STORE_PASSWORD='كلمة-مرور-المتجر'
+export HZ24_KEY_ALIAS='hackerz24'
+export HZ24_SIGNATURE_SHA256='البصمة-الناتجة-من-الخطوة-السابقة'
+
+./gradlew assembleRelease --no-daemon
+# APK: app/build/outputs/apk/release/app-release.apk
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+> إن لم تضبط متغيرات keystore فسيُبنى Release بتوقيع التصحيح؛ هذا يعمل للتجربة فقط،
+> لكنه لا يقلل تحذير Play Protect. احتفظ بالـ keystore وكلمة المرور في مكان آمن.
+
 ---
 
 ## التشغيل لأول مرة (مختصر)
@@ -150,16 +186,16 @@ VPNService (Android 10+)
 app/src/main/java/com/example/hackerz24/
 ├── app/                 Application
 ├── capture/             CaptureParser + WebViewCapture + JS bridge
-├── core/                CaptureState, LogBus, FileExporter
+├── core/                CaptureState, LogBus, FileExporter, ImportParser, AppIntegrity
 ├── data/                AppPrefs, KeystoreCrypto, SessionRepository
-├── model/               CapturedSession, SessionJson
+├── model/               CapturedSession, SessionJson, Annotation
 ├── session/             SessionApplier, CredentialInjector
 ├── ui/
 │   ├── MainActivity.kt  AppRoot + Drawer + Launchers
 │   ├── HackerZ24ViewModel.kt
 │   ├── browser/         BrowserController, ChromeWebView, BrowserScreen
-│   ├── screens/         Sessions, VPN, Certificate, Guide, Settings, Logs, About
-│   ├── components/      Common widgets + DrawerContent
+│   ├── screens/         Sessions, SessionDetail, VPN, Certificate, Guide, Settings, Logs, About
+│   ├── components/      Common widgets + DrawerContent + CaptureBadge
 │   └── theme/           Hacker dark + Chrome light/dark
 └── vpn/                 LocalCa, MitmProxy, CaptureVpnService, controllers
 ```
@@ -174,6 +210,9 @@ app/src/main/java/com/example/hackerz24/
 - المفتاح الخاص للـ CA في `ca.key.enc` بنفس الطريقة.
 - `allowBackup=false` و`dataExtractionRules` تمنع النسخ السحابي.
 - لا توجد صلاحية `QUERY_ALL_PACKAGES` ولا قراءة حافظة.
+- إدخالاتك الاختيارية لكل قيمة/كوكي تُحفظ في `annotations.enc` بنفس التشفير، منفصلة عن القيمة الأصلية.
+- `FLAG_SECURE` (قابل للإيقاف من الإعدادات) يمنع لقطات الشاشة عند عرض القيم.
+- تحقق بصمة التوقيع + R8 full mode في إصدار Release. هذه طبقة ردع، ليست ضمانًا أمنيًا مطلقًا.
 
 **لا تستخدم التطبيق على اتصالات أو حسابات لا تملك إذنًا صريحًا باختبارها.**
 
@@ -189,6 +228,9 @@ app/src/main/java/com/example/hackerz24/
 | VPN ينقطع عند قفل الشاشة | إعدادات البطارية ← Hacker Z24 ← السماح بالعمل في الخلفية (ColorOS). |
 | التطبيق يغلق | افتح **السجل** وانسخ آخر الأسطر. أصبح التطبيق يحفظ آخر انهيار في `last-crash.txt` ويعرضه في السجل عند التشغيل التالي. |
 | الجلسة ناقصة | سجّل الدخول من المتصفح الداخلي مرة، أو أعد تحميل صفحة البوابة في Chrome. |
+| Play Protect يقول «تطبيق ضار» | استخدم Release الموقّع ب keystore ثابت. إن بقي التحذير فاختر «تثبيت على أي حال» أو أضف استثناءً؛ لا يمكن ضمان الاختفاء من الكود. |
+| شريط العنوان تحت شريط الإشعارات | أعد تثبيت الإصدار 1.0.0؛ تمت معالجة insets وAndroid 15. |
+| ضغطة رجوع أغلقت التطبيق | تأكد أنك تستخدم 1.0.0؛ أول ضغطة ترجع للشاشة السابقة والثانية فقط تخرج. |
 
 ---
 

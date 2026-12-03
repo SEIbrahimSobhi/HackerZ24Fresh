@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
@@ -61,7 +62,8 @@ fun SessionsScreen(
     vm: HackerZ24ViewModel,
     state: HackerZ24ViewModel.Ui,
     onMenu: () -> Unit,
-    onImportFile: () -> Unit
+    onImportFile: () -> Unit,
+    onOpenDetail: (String) -> Unit,
 ) {
     var importOpen by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
@@ -109,6 +111,7 @@ fun SessionsScreen(
                     SessionCard(
                         session = session,
                         onApply = { vm.applySession(session) },
+                        onDetail = { onOpenDetail(session.id) },
                         onCopy = { vm.copySession(session) },
                         onShare = { vm.shareSession(session) },
                         onExport = { vm.exportSession(session) },
@@ -177,6 +180,7 @@ fun SessionsScreen(
 private fun SessionCard(
     session: CapturedSession,
     onApply: () -> Unit,
+    onDetail: () -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onExport: () -> Unit,
@@ -277,6 +281,11 @@ private fun SessionCard(
                     Icon(Icons.Outlined.PlayArrow, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(3.dp))
                     Text("تطبيق")
+                }
+                OutlinedButton(onClick = onDetail) {
+                    Icon(Icons.Outlined.Article, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("تفاصيل")
                 }
                 OutlinedButton(onClick = onCopy) {
                     Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp))

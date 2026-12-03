@@ -1,5 +1,7 @@
 package com.example.hackerz24.ui.browser
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.webkit.PermissionRequest
 import android.webkit.WebView
 import androidx.compose.runtime.getValue
@@ -32,6 +34,18 @@ class BrowserController {
     var canGoForward by mutableStateOf(false)
         private set
     var desktopMode by mutableStateOf(false)
+        private set
+
+    /** Page scroll used to collapse the Chrome omnibox on scroll. */
+    var scrollY by mutableFloatStateOf(0f)
+        private set
+
+    /** New Tab Page is rendered by Compose; the WebView stays parked. */
+    var isNewTab by mutableStateOf(false)
+        private set
+
+    /** Live thumbnail for the Chrome tab grid. */
+    var thumbnail by mutableStateOf<Bitmap?>(null)
         private set
 
     fun attach(view: WebView) {
@@ -85,13 +99,39 @@ class BrowserController {
         loading = false
     }
 
+    fun onScroll(value: Float) {
+        scrollY = value.coerceAtLeast(0f)
+    }
+
     fun load(raw: String) {
-        val normalized = normalize(raw)
+        val value = raw.trim()
+        if (value.equals("about:blank", ignoreCase = true)) {
+            isNewTab = true
+            url = "about:blank"
+            webView?.loadUrl("about:blank")
+            return
+        }
+        val normalized = normalize(value)
+        isNewTab = false
         url = normalized
         webView?.loadUrl(normalized)
     }
 
     fun home() = load(START_URL)
+
+    fun newTab() = load("about:blank")
+
+    fun captureThumbnail(): Bitmap? {
+        val view = webView ?: return null
+        val width = view.width.coerceAtLeast(1)
+        val height = view.height.coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
+        runCatching {
+            view.draw(Canvas(bitmap))
+            thumbnail = bitmap
+        }
+        return thumbnail
+    }
 
     fun setDesktop(enabled: Boolean) {
         desktopMode = enabled

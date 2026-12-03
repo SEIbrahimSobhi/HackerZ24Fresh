@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Android 15 (API 35) enforces edge-to-edge for apps targeting 35. We keep
+      the classic behavior so the toolbar never draws over the status bar or a
+      punch-hole camera: the decor fits system windows and the bars are colored
+      with the app surface. Compose still handles navigation-bar insets.
+    -->
+    <style name="Theme.HackerZ24" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

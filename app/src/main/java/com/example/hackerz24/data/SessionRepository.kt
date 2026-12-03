@@ -1,9 +1,11 @@
 package com.example.hackerz24.data
 
 import android.content.Context
+import com.example.hackerz24.model.Annotation
 import com.example.hackerz24.model.CapturedSession
 import com.example.hackerz24.model.Cookie
 import com.example.hackerz24.model.SessionJson
+import org.json.JSONObject
 import java.io.File
 
 /**
@@ -13,6 +15,7 @@ import java.io.File
 class SessionRepository private constructor(context: Context) {
 
     private val file = File(context.filesDir, "sessions.enc")
+    private val annotationsFile = File(context.filesDir, "annotations.enc")
     private val crypto = KeystoreCrypto()
 
     fun load(): List<CapturedSession> = synchronized(LOCK) { loadUnlocked() }
@@ -44,11 +47,15 @@ class SessionRepository private constructor(context: Context) {
     fun delete(id: String): List<CapturedSession> = synchronized(LOCK) {
         val out = loadUnlocked().filterNot { it.id == id }
         saveUnlocked(out)
+        val annotations = loadAnnotationsUnlocked()
+        annotations.remove(id)
+        saveAnnotationsUnlocked(annotations)
         out
     }
 
     fun clear(): List<CapturedSession> = synchronized(LOCK) {
         saveUnlocked(emptyList())
+        saveAnnotationsUnlocked(emptyMap())
         emptyList()
     }
 
@@ -71,6 +78,76 @@ class SessionRepository private constructor(context: Context) {
         val out = list.sortedByDescending { it.capturedAtMillis }
         saveUnlocked(out)
         out
+    }
+
+    // ---- Optional per-value / per-cookie user input -----------------------
+
+    fun annotations(sessionId: String): Map<String, Annotation> = synchronized(LOCK) {
+        loadAnnotationsUnlocked()[sessionId] ?: emptyMap()
+    }
+
+    fun setAnnotation(sessionId: String, key: String, annotation: Annotation) = synchronized(LOCK) {
+        val root = loadAnnotationsUnlocked()
+        val perSession = root[sessionId].orEmpty().toMutableMap()
+        if (annotation.isEmpty) perSession.remove(key) else perSession[key] = annotation
+        if (perSession.isEmpty()) root.remove(sessionId) else root[sessionId] = perSession
+        saveAnnotationsUnlocked(root)
+    }
+
+    fun removeSessionAnnotations(sessionId: String) = synchronized(LOCK) {
+        val root = loadAnnotationsUnlocked()
+        root.remove(sessionId)
+        saveAnnotationsUnlocked(root)
+    }
+
+    private fun loadAnnotationsUnlocked(): MutableMap<String, Map<String, Annotation>> = try {
+        if (!annotationsFile.exists()) mutableMapOf()
+        else {
+            val json = JSONObject(String(crypto.decrypt(annotationsFile.readBytes()), Charsets.UTF_8))
+            val result = linkedMapOf<String, Map<String, Annotation>>()
+            json.keys().forEach { sessionId ->
+                val inner = json.optJSONObject(sessionId) ?: return@forEach
+                val values = linkedMapOf<String, Annotation>()
+                inner.keys().forEach { key ->
+                    val item = inner.optJSONObject(key) ?: return@forEach
+                    values[key] = Annotation(
+                        note = item.optString("note"),
+                        enabled = item.optBoolean("enabled", true),
+                        updatedAtMillis = item.optLong("updated_at", System.currentTimeMillis()),
+                    )
+                }
+                result[sessionId] = values
+            }
+            result
+        }
+    } catch (_: Exception) {
+        mutableMapOf()
+    }
+
+    private fun saveAnnotationsUnlocked(map: Map<String, Map<String, Annotation>>) {
+        try {
+            if (map.isEmpty()) {
+                annotationsFile.delete()
+                return
+            }
+            val root = JSONObject()
+            map.forEach { (sessionId, values) ->
+                val inner = JSONObject()
+                values.forEach { (key, value) ->
+                    inner.put(
+                        key,
+                        JSONObject()
+                            .put("note", value.note)
+                            .put("enabled", value.enabled)
+                            .put("updated_at", value.updatedAtMillis),
+                    )
+                }
+                root.put(sessionId, inner)
+            }
+            annotationsFile.writeBytes(crypto.encrypt(root.toString().toByteArray(Charsets.UTF_8)))
+        } catch (_: Exception) {
+            // Never crash because an optional annotation could not be written.
+        }
     }
 
     private fun loadUnlocked(): List<CapturedSession> = try {

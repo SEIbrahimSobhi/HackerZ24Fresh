@@ -15,11 +15,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.hackerz24.capture.CaptureParser
+import com.example.hackerz24.core.AppIntegrity
 import com.example.hackerz24.core.CaptureState
 import com.example.hackerz24.core.FileExporter
+import com.example.hackerz24.core.ImportParser
 import com.example.hackerz24.core.LogBus
 import com.example.hackerz24.data.AppPrefs
 import com.example.hackerz24.data.SessionRepository
+import com.example.hackerz24.model.Annotation
 import com.example.hackerz24.model.CapturedSession
 import com.example.hackerz24.model.SessionJson
 import com.example.hackerz24.vpn.CaManager
@@ -60,7 +63,20 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         val message: String? = null,
         val ca: CaUi? = null,
         val pendingApply: CapturedSession? = null,
-        val busy: Boolean = false
+        val busy: Boolean = false,
+        // Chrome skin extras
+        val bottomOmnibox: Boolean = false,
+        val dynamicColor: Boolean = true,
+        val secureScreen: Boolean = true,
+        val autoApplySession: Boolean = false,
+        // Animated confirmation of an automatic capture
+        val capturePulse: Long = 0L,
+        val captureLabel: String = "",
+        // Detail pages: one per value and one per cookie
+        val detailSessionId: String? = null,
+        val detailKey: String? = null,
+        val annotations: Map<String, Annotation> = emptyMap(),
+        val integrityWarning: String = "",
     )
 
     private val prefs = AppPrefs(app)
@@ -74,9 +90,15 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         Ui(
             chromeSkin = prefs.chromeSkin,
             themeMode = prefs.themeMode,
-            proxyPort = prefs.lastPort
+            proxyPort = prefs.lastPort,
+            bottomOmnibox = prefs.bottomOmnibox,
+            dynamicColor = prefs.dynamicColor,
+            secureScreen = prefs.secureScreen,
+            autoApplySession = prefs.autoApplySession,
         )
     )
+
+    private val backStack = ArrayDeque<Screen>()
     val state: StateFlow<Ui> = _state.asStateFlow()
 
     val target = "https://student.metmans.edu.eg"
@@ -88,9 +110,23 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(sessions = loaded) }
         }
         viewModelScope.launch {
-            CaptureState.sessions.collect {
+            CaptureState.sessions.collect { captured ->
                 val loaded = withContext(Dispatchers.IO) { repository.load() }
-                _state.update { s -> s.copy(sessions = loaded) }
+                _state.update { s ->
+                    s.copy(
+                        sessions = loaded,
+                        capturePulse = s.capturePulse + 1,
+                        captureLabel = when {
+                            captured.deviceKey.isNotBlank() -> "تم سحب mdk تلقائيًا"
+                            captured.deviceId.isNotBlank() -> "تم سحب device_id تلقائيًا"
+                            captured.cookies.isNotEmpty() -> "تم سحب الجلسة والكوكيز تلقائيًا"
+                            else -> "تم سحب بيانات الصفحة تلقائيًا"
+                        },
+                    )
+                }
+                if (_state.value.autoApplySession) {
+                    _state.update { it.copy(pendingApply = captured) }
+                }
             }
         }
         viewModelScope.launch {
@@ -112,6 +148,15 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         }
         refreshPermissions()
         loadCa()
+        val warnings = buildList {
+            if (!AppIntegrity.verifySignature(getApplication())) add("توقيع APK غير مطابق — لا تثبّت نسخًا معدّلة.")
+            if (AppIntegrity.isDebuggerAttached()) add("تم اكتشاف مصحّح أخطاء متصل بالتطبيق.")
+            if (AppIntegrity.looksRooted()) add("الجهاز يبدو جذّرًا (Root) — البيانات المحلية ليست محمية بالكامل.")
+        }
+        if (warnings.isNotEmpty()) {
+            _state.update { it.copy(integrityWarning = warnings.joinToString("\n")) }
+            LogBus.add("integrity", warnings.joinToString(" | "))
+        }
     }
 
     fun refreshPermissions() {
@@ -162,8 +207,92 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(themeMode = mode) }
     }
 
+    fun toggleBottomOmnibox() {
+        val value = !_state.value.bottomOmnibox
+        prefs.bottomOmnibox = value
+        _state.update { it.copy(bottomOmnibox = value) }
+    }
+
+    fun toggleDynamicColor() {
+        val value = !_state.value.dynamicColor
+        prefs.dynamicColor = value
+        _state.update { it.copy(dynamicColor = value) }
+    }
+
+    fun toggleSecureScreen() {
+        val value = !_state.value.secureScreen
+        prefs.secureScreen = value
+        _state.update { it.copy(secureScreen = value) }
+    }
+
+    fun toggleAutoApply() {
+        val value = !_state.value.autoApplySession
+        prefs.autoApplySession = value
+        _state.update { it.copy(autoApplySession = value) }
+    }
+
+    /** Drawer destinations reset the stack; detail pages push onto it. */
     fun navigate(screen: Screen) {
+        val current = _state.value.screen
+        if (screen == current) return
+        if (screen !in setOf(Screen.SessionDetail, Screen.ValueDetail, Screen.CookieDetail)) {
+            backStack.clear()
+        } else {
+            backStack.addLast(current)
+        }
         _state.update { it.copy(screen = screen) }
+    }
+
+    fun back(): Boolean {
+        val target = backStack.removeLastOrNull() ?: return false
+        _state.update { it.copy(screen = target) }
+        return true
+    }
+
+    fun openSessionDetail(id: String) {
+        val session = _state.value.sessions.firstOrNull { it.id == id } ?: return
+        navigate(Screen.SessionDetail)
+        _state.update {
+            it.copy(
+                detailSessionId = id,
+                detailKey = null,
+                annotations = withContextSafe { repository.annotations(id) },
+            )
+        }
+    }
+
+    fun openValueDetail(key: String) {
+        val id = _state.value.detailSessionId ?: return
+        navigate(Screen.ValueDetail)
+        _state.update {
+            it.copy(
+                detailKey = key,
+                annotations = withContextSafe { repository.annotations(id) },
+            )
+        }
+    }
+
+    fun openCookieDetail(key: String) = openValueDetail("cookie:$key")
+
+    fun saveAnnotation(key: String, note: String, enabled: Boolean) {
+        val id = _state.value.detailSessionId ?: return
+        viewModelScope.launch {
+            val value = Annotation(note = note.trim(), enabled = enabled)
+            withContext(Dispatchers.IO) { repository.setAnnotation(id, key, value) }
+            _state.update {
+                it.copy(
+                    annotations = withContextSafe { repository.annotations(id) },
+                    message = "تم حفظ بياناتك لهذا العنصر محليًا",
+                )
+            }
+        }
+    }
+
+    private inline fun withContextSafe(block: () -> Map<String, Annotation>): Map<String, Annotation> =
+        runCatching(block).getOrDefault(emptyMap())
+
+    fun dismissCaptureBadge() {
+        _state.update { it.copy(capturePulse = 0L, captureLabel = "") }
     }
 
     fun message(text: String) {
@@ -256,18 +385,28 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun importSessions(text: String) {
+    fun importSessions(text: String, displayName: String = "") {
         viewModelScope.launch {
-            val parsed = withContext(Dispatchers.IO) { SessionJson.decode(text) }
+            val parsed = withContext(Dispatchers.IO) { ImportParser.parse(text, displayName) }
             if (parsed.isEmpty()) {
-                message("الملف لا يحتوي على جلسات صالحة")
+                message("الملف لا يحتوي على قيم أو كوكيز صالحة")
                 return@launch
             }
-            val updated = withContext(Dispatchers.IO) { repository.import(text) }
+            val encoded = withContext(Dispatchers.IO) { SessionJson.encode(parsed) }
+            val updated = withContext(Dispatchers.IO) { repository.import(encoded) }
             _state.update {
-                it.copy(sessions = updated, message = "تم استيراد ${parsed.size} جلسة")
+                it.copy(sessions = updated, message = "تم استيراد ${parsed.size} جلسة من ${displayName.ifBlank { "الملف" }}")
             }
         }
+    }
+
+    /** Called for files opened from another app or shared to Hacker Z24. */
+    fun acceptIncomingText(text: String?, displayName: String) {
+        if (text.isNullOrBlank()) {
+            message("تعذر قراءة الملف المستقبل")
+            return
+        }
+        importSessions(text, displayName)
     }
 
     fun saveCaToDownloads() {

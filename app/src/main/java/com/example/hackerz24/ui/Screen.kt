@@ -3,6 +3,9 @@ package com.example.hackerz24.ui
 enum class Screen(val title: String) {
     Browser("المتصفح"),
     Sessions("الجلسات"),
+    SessionDetail("تفاصيل الجلسة"),
+    ValueDetail("تفاصيل القيمة"),
+    CookieDetail("تفاصيل الكوكي"),
     Vpn("VPN والالتقاط"),
     Certificate("الشهادة"),
     Guide("الدليل"),

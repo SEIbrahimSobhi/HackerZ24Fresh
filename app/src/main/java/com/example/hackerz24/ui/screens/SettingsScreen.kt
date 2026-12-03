@@ -86,6 +86,42 @@ fun SettingsScreen(
                         label = { Text("داكن") }
                     )
                 }
+                if (state.chromeSkin) {
+                    SwitchRow(
+                        title = "شريط العنوان في الأسفل",
+                        body = "يقوم شريط Chrome إلى الأسفل لسهولة الوصول على الهواتف الطويلة.",
+                        checked = state.bottomOmnibox,
+                        onToggle = { vm.toggleBottomOmnibox() },
+                    )
+                    SwitchRow(
+                        title = "ألوان Material You",
+                        body = "يستخدم ألوان النظام على Android 12 فأعلى بدل رمادي Chrome الثابت.",
+                        checked = state.dynamicColor,
+                        onToggle = { vm.toggleDynamicColor() },
+                    )
+                }
+            }
+
+            SectionCard(title = "الخصوصية والأمان") {
+                SwitchRow(
+                    title = "منع لقطات الشاشة",
+                    body = "يمنع لقطات الشاشة وظهور المحتوى في النافذة الأخيرة عند عرض القيم والكوكيز.",
+                    checked = state.secureScreen,
+                    onToggle = { vm.toggleSecureScreen() },
+                )
+                SwitchRow(
+                    title = "تطبيق الجلسة تلقائيًا",
+                    body = "بمجرد التقاط جلسة جديدة يتم تطبيقها على المتصفح الداخلي دون ضغط زر.",
+                    checked = state.autoApplySession,
+                    onToggle = { vm.toggleAutoApply() },
+                )
+                if (state.integrityWarning.isNotBlank()) {
+                    androidx.compose.material3.Text(
+                        state.integrityWarning,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
 
             SectionCard(title = "الأذونات") {
@@ -139,7 +175,7 @@ fun SettingsScreen(
             }
 
             SectionCard(title = "معلومات") {
-                KeyValueRow("الإصدار", "1.1.0")
+                KeyValueRow("الإصدار", "1.0.0")
                 KeyValueRow("الهدف", "student.metmans.edu.eg", mono = true)
                 KeyValueRow("التخزين", "AES-GCM + Android Keystore", mono = true)
                 Text(
@@ -166,6 +202,31 @@ fun SettingsScreen(
                 TextButton(onClick = { confirmClear = false }) { Text("إلغاء") }
             }
         )
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    body: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(
+                body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Switch(checked = checked, onCheckedChange = { onToggle() })
     }
 }
 

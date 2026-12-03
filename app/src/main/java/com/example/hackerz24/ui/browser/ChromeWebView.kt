@@ -96,7 +96,7 @@ private fun buildWebView(
     }
 
     webView.addJavascriptInterface(
-        Bridge(context, webView, onCapture),
+        Bridge(context, webView, controller, onCapture),
         "HZ24Bridge"
     )
 
@@ -110,6 +110,12 @@ private fun buildWebView(
             if (url.isNullOrBlank() || !isTarget(url)) return
             runCatching {
                 WebViewCapture.installHooks(view)
+                view.evaluateJavascript(
+                    "(function(){window.addEventListener('scroll',function(){" +
+                        "HZ24Bridge.onScroll(window.scrollY||document.documentElement.scrollTop||0);" +
+                        "},{passive:true});})()",
+                    null,
+                )
                 WebViewCapture.capture(view, BrowserController.HOST) { onCapture(it) }
             }.onFailure { LogBus.add("webview", "capture: ${it.message}") }
         }
@@ -189,8 +195,14 @@ private fun isTarget(url: String): Boolean =
 private class Bridge(
     private val context: Context,
     private val webView: WebView,
+    private val controller: BrowserController,
     private val onCapture: (CapturedSession) -> Unit
 ) {
+    @JavascriptInterface
+    fun onScroll(y: Double) {
+        controller.onScroll(y.toFloat())
+    }
+
     @JavascriptInterface
     fun deliver(json: String, url: String) {
         webView.post {
