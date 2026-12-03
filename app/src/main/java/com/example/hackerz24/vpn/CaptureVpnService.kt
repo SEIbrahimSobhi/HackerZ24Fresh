@@ -8,12 +8,15 @@ import android.content.Intent
 import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import com.example.hackerz24.R
 import com.example.hackerz24.core.CaptureState
 import com.example.hackerz24.core.LogBus
 import com.example.hackerz24.data.SessionRepository
+import com.example.hackerz24.model.CapturedSession
 import com.example.hackerz24.ui.MainActivity
 import java.io.File
 import java.io.FileInputStream
@@ -34,13 +37,29 @@ class CaptureVpnService : VpnService() {
     private var proxy: MitmProxy? = null
     private var ca: LocalCa? = null
 
+    private var repository: SessionRepository? = null
+    private val persistHandler = Handler(Looper.getMainLooper())
+
+    /** Latest capture waiting to be written; bursts are coalesced into one write. */
+    @Volatile
+    private var pendingPersist: CapturedSession? = null
+    private val persistRunnable = Runnable {
+        val session = pendingPersist ?: return@Runnable
+        pendingPersist = null
+        repository?.let { runCatching { it.upsert(session) } }
+    }
+
     override fun onCreate() {
         super.onCreate()
         ca = LocalCa(File(filesDir, "ca"))
-        val repository = runCatching { SessionRepository.get(this) }.getOrNull()
+        repository = runCatching { SessionRepository.get(this) }.getOrNull()
         proxy = MitmProxy(ca!!) { session ->
-            repository?.let { runCatching { it.upsert(session) } }
+            // Show feedback immediately, but write to disk at most every 250 ms
+            // so a burst of requests does not thrash the encrypted store.
             CaptureState.emit(session)
+            pendingPersist = session
+            persistHandler.removeCallbacks(persistRunnable)
+            persistHandler.postDelayed(persistRunnable, 250L)
             LogBus.add(
                 "capture",
                 "${session.sourceLabel()} · ${session.deviceKey.take(10).ifBlank { "بدون mdk" }}"
@@ -194,7 +213,16 @@ class CaptureVpnService : VpnService() {
         }
     }
 
+    /** Persist any capture still waiting in the debounce window. */
+    private fun flushPending() {
+        persistHandler.removeCallbacks(persistRunnable)
+        val session = pendingPersist ?: return
+        pendingPersist = null
+        repository?.let { runCatching { it.upsert(session) } }
+    }
+
     private fun stopEverything() {
+        flushPending()
         CaptureState.running.value = false
         CaptureState.vpnActive.value = false
         runCatching { proxy?.stop() }

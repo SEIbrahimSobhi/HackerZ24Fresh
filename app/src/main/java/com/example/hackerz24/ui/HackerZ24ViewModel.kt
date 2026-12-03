@@ -114,6 +114,12 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
     /** True once per VPN run; prevents repeated auto-stop on every mdk request. */
     private var autoStopArmed = true
 
+    /** Debounces disk re-reads while a burst of captures arrives. */
+    private var refreshJob: kotlinx.coroutines.Job? = null
+
+    /** Guards against re-applying the same Chrome session and reloading forever. */
+    private var lastAutoAppliedKey: String = ""
+
     val target = "https://student.metmans.edu.eg"
     val targetHost = "student.metmans.edu.eg"
 
@@ -124,10 +130,9 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             CaptureState.sessions.collect { captured ->
-                val loaded = withContext(Dispatchers.IO) { repository.load() }
+                // Cheap, immediate UI feedback for every capture.
                 _state.update { s ->
                     s.copy(
-                        sessions = loaded,
                         capturePulse = s.capturePulse + 1,
                         captureLabel = when {
                             captured.deviceKey.isNotBlank() -> "تم سحب mdk تلقائيًا"
@@ -136,9 +141,31 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
                         },
                     )
                 }
-                if (_state.value.autoApplySession) {
-                    _state.update { it.copy(pendingApply = captured) }
+
+                // The service already persisted this capture. Re-reading and
+                // decrypting the whole store on every request made bursts lag,
+                // so refresh the list only after the burst goes quiet.
+                refreshJob?.cancel()
+                refreshJob = viewModelScope.launch {
+                    kotlinx.coroutines.delay(350L)
+                    val loaded = withContext(Dispatchers.IO) { repository.load() }
+                    _state.update { it.copy(sessions = loaded) }
                 }
+
+                // Auto-apply only a newly observed Chrome/VPN binding, once per
+                // mdk. Auto-applying a WebView capture back into the same WebView
+                // reloaded the page on every request and caused the slowdown.
+                if (_state.value.autoApplySession &&
+                    captured.source == "chrome-vpn" &&
+                    captured.deviceKey.isNotBlank()
+                ) {
+                    val key = captured.deviceKey + "|" + captured.cookies.size
+                    if (key != lastAutoAppliedKey) {
+                        lastAutoAppliedKey = key
+                        _state.update { it.copy(pendingApply = captured) }
+                    }
+                }
+
                 // mdk is the stable binding we wait for. Once it is captured,
                 // close the VPN so the user gets a clean, normal Chrome session.
                 if (captured.deviceKey.isNotBlank() && _state.value.autoStopVpn && autoStopArmed) {
