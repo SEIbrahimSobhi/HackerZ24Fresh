@@ -28,10 +28,14 @@ class CaptureVpnController(private val context: Context) {
     }
 
     fun stop() {
-        runCatching {
-            context.startService(
-                Intent(context, CaptureVpnService::class.java).setAction(CaptureVpnService.ACTION_STOP)
-            )
+        // stopService is allowed from the background, unlike startService.
+        // onDestroy() flushes pending captures and removes the notification.
+        val intent = Intent(context, CaptureVpnService::class.java)
+        val stopped = runCatching { context.stopService(intent) }.getOrDefault(false)
+        if (!stopped) {
+            runCatching {
+                context.startService(intent.setAction(CaptureVpnService.ACTION_STOP))
+            }
         }
     }
 

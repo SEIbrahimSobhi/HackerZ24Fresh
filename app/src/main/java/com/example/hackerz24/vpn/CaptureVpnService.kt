@@ -1,11 +1,13 @@
 package com.example.hackerz24.vpn
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.net.ProxyInfo
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
@@ -40,6 +42,10 @@ class CaptureVpnService : VpnService() {
     private var repository: SessionRepository? = null
     private val persistHandler = Handler(Looper.getMainLooper())
 
+    /** Per-run counters shown in the persistent notification. */
+    private var capturedCount = 0
+    private var lastCaptureKind = ""
+
     /** Latest capture waiting to be written; bursts are coalesced into one write. */
     @Volatile
     private var pendingPersist: CapturedSession? = null
@@ -60,6 +66,13 @@ class CaptureVpnService : VpnService() {
             pendingPersist = session
             persistHandler.removeCallbacks(persistRunnable)
             persistHandler.postDelayed(persistRunnable, 250L)
+            capturedCount += 1
+            lastCaptureKind = when {
+                session.deviceKey.isNotBlank() -> "mdk ✅"
+                session.cookies.isNotEmpty() -> "كوكيز"
+                else -> "بيانات"
+            }
+            updateNotification()
             LogBus.add(
                 "capture",
                 "${session.sourceLabel()} · ${session.deviceKey.take(10).ifBlank { "بدون mdk" }}"
@@ -93,6 +106,7 @@ class CaptureVpnService : VpnService() {
                 } else {
                     CaptureState.vpnActive.value = false
                 }
+                updateNotification()
             }
         }
         return START_STICKY
@@ -101,11 +115,13 @@ class CaptureVpnService : VpnService() {
     private fun establishVpn(port: Int) {
         if (tun != null) {
             CaptureState.vpnActive.value = true
+            updateNotification()
             return
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             CaptureState.message.value =
                 "أندرويد 10+ مطلوب لربط VPN تلقائيًا. استخدم «الوكيل فقط» مع إعداد Wi-Fi اليدوي."
+            updateNotification()
             return
         }
         val chromeInstalled = runCatching {
@@ -113,6 +129,7 @@ class CaptureVpnService : VpnService() {
         }.isSuccess
         if (!chromeInstalled) {
             CaptureState.message.value = "Chrome غير مثبت على الجهاز."
+            updateNotification()
             return
         }
 
@@ -134,16 +151,19 @@ class CaptureVpnService : VpnService() {
             if (descriptor == null) {
                 CaptureState.message.value = "لم يمنح النظام إذن VPN. وافق على الطلب ثم أعد المحاولة."
                 CaptureState.vpnActive.value = false
+                updateNotification()
                 return
             }
             tun = descriptor
             CaptureState.vpnActive.value = true
             CaptureState.message.value = "VPN نشط: Chrome يمر عبر الوكيل المحلي"
             startDrain(descriptor)
+            updateNotification()
         } catch (t: Throwable) {
             CaptureState.vpnActive.value = false
             CaptureState.message.value = "تعذر تشغيل VPN: ${t.message}"
             LogBus.add("vpn", "establish: ${t.javaClass.simpleName}: ${t.message}")
+            updateNotification()
         }
     }
 
@@ -168,48 +188,114 @@ class CaptureVpnService : VpnService() {
     }
 
     private fun startForegroundSafe(): Boolean {
+        // buildNotification() also ensures the channel exists.
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    buildNotification(),
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, buildNotification())
+            }
+            true
+        } catch (t: Throwable) {
+            LogBus.add("service", "startForeground: ${t.javaClass.simpleName}: ${t.message}")
+            false
+        }
+    }
+
+    /**
+     * Ongoing notification with live state: mode, port, capture count and the
+     * last captured kind. No mdk value is shown so a locked screen never leaks
+     * the binding token.
+     */
+    private fun buildNotification(): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Hacker Z24 Capture", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "التقاط Hacker Z24",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "حالة الوكيل المحلي والتقاط الجلسات"
+                    setShowBadge(false)
+                    lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                }
             )
         }
-        val stop = PendingIntent.getService(
-            this,
-            2,
-            Intent(this, CaptureVpnService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+
+        val port = CaptureState.proxyPort.value
+        val mode = when {
+            CaptureState.vpnActive.value -> "VPN نشط · Chrome عبر 127.0.0.1:$port"
+            CaptureState.running.value -> "الوكيل فقط · اضبط Wi-Fi على 127.0.0.1:$port"
+            else -> "غير نشط"
+        }
+        val captureLine = if (capturedCount == 0) {
+            "لم يُلتقط شيء بعد — سجّل الدخول من Chrome"
+        } else {
+            "التقاطات هذه الجلسة: $capturedCount · آخرها: $lastCaptureKind"
+        }
+        val title = if (CaptureState.vpnActive.value) {
+            "Hacker Z24 · VPN نشط"
+        } else if (CaptureState.running.value) {
+            "Hacker Z24 · الوكيل يعمل"
+        } else {
+            "Hacker Z24"
+        }
+
         val open = PendingIntent.getActivity(
             this,
             3,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Hacker Z24")
-            .setContentText("الالتقاط المحلي يعمل — 127.0.0.1:${CaptureState.proxyPort.value}")
+        val chrome = PendingIntent.getActivity(
+            this,
+            4,
+            Intent(Intent.ACTION_VIEW, Uri.parse(TARGET_URL))
+                .setPackage(CHROME_PACKAGE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stop = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, CaptureVpnService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText("$mode · $captureLine")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "$mode\n$captureLine\nمحلي فقط — لا يخرج أي شيء من جهازك."
+                )
+            )
             .setSmallIcon(R.drawable.ic_stat_shield)
             .setContentIntent(open)
+            .addAction(0, "فتح Chrome", chrome)
             .addAction(0, "إيقاف", stop)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
-            true
-        } catch (t: Throwable) {
-            LogBus.add("service", "startForeground: ${t.javaClass.simpleName}: ${t.message}")
-            false
+    }
+
+    /** Refresh the ongoing notification without recreating the service. */
+    private fun updateNotification() {
+        if (!CaptureState.running.value) return
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ID, buildNotification())
+        }.onFailure {
+            LogBus.add("service", "updateNotification: ${it.message}")
         }
     }
 
@@ -258,6 +344,7 @@ class CaptureVpnService : VpnService() {
         const val ACTION_PROXY_ONLY = "com.example.hackerz24.action.PROXY_ONLY"
         const val EXTRA_PORT = "port"
         const val CHROME_PACKAGE = "com.android.chrome"
+        private const val TARGET_URL = "https://student.metmans.edu.eg"
         private const val CHANNEL_ID = "hz24_capture"
         private const val NOTIFICATION_ID = 2401
     }

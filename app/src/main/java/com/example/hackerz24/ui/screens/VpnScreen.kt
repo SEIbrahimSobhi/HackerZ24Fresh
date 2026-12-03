@@ -39,11 +39,15 @@ import com.example.hackerz24.ui.HackerZ24ViewModel
 import com.example.hackerz24.ui.Screen
 import com.example.hackerz24.ui.components.Callout
 import com.example.hackerz24.ui.components.HzScaffold
+import com.example.hackerz24.ui.components.KeyValueRow
 import com.example.hackerz24.ui.components.PageColumn
 import com.example.hackerz24.ui.components.Pill
 import com.example.hackerz24.ui.components.SectionCard
 import com.example.hackerz24.ui.components.StepHeader
 import com.example.hackerz24.ui.theme.isAtLeastQ
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun VpnScreen(
@@ -60,21 +64,51 @@ fun VpnScreen(
 
     HzScaffold(title = "VPN والالتقاط", onMenu = onMenu) { padding ->
         PageColumn(Modifier.padding(padding)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(
-                    if (state.running) "الوكيل يعمل" else "الوكيل متوقف",
-                    if (state.running) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
+            val lastCapture = state.sessions.maxByOrNull { it.capturedAtMillis }
+            SectionCard(title = "الحالة الآن") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill(
+                        if (state.running) "الوكيل يعمل" else "الوكيل متوقف",
+                        if (state.running) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Pill(
+                        if (state.vpnActive) "VPN نشط" else "VPN غير نشط",
+                        if (state.vpnActive) MaterialTheme.colorScheme.secondary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Pill(
+                        "127.0.0.1:${state.proxyPort}",
+                        MaterialTheme.colorScheme.tertiary
+                    )
+                }
+                KeyValueRow("الجلسات المحفوظة", state.sessions.size.toString())
+                KeyValueRow(
+                    "آخر التقاط",
+                    lastCapture?.let {
+                        "${SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(it.capturedAtMillis))} · ${it.sourceLabel()}"
+                    } ?: "لا يوجد بعد"
                 )
-                Pill(
-                    if (state.vpnActive) "VPN نشط" else "VPN غير نشط",
-                    if (state.vpnActive) MaterialTheme.colorScheme.secondary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
+                KeyValueRow(
+                    "إشعار الحالة",
+                    if (state.notificationsGranted) "مفعّل" else "غير مسموح — قد لا يظهر على Android 13+"
                 )
-                Pill(
-                    "127.0.0.1:${state.proxyPort}",
-                    MaterialTheme.colorScheme.tertiary
-                )
+                if (state.running && !state.vpnActive && isAtLeastQ) {
+                    Callout(
+                        "الوكيل يعمل لكن VPN غير نشط: التقاط Chrome لن يعمل حتى تعيد تشغيل VPN. " +
+                            "إن رفض النظام الإذن، وافق على نافذة VPN ثم أعد المحاولة.",
+                        color = MaterialTheme.colorScheme.tertiary,
+                        title = "VPN غير نشط"
+                    )
+                }
+                if (state.running) {
+                    Text(
+                        "الإشعار الدائم يعرض الحالة وعدد الالتقاطات، وفيه زرّا «فتح Chrome» و«إيقاف» " +
+                            "حتى لا تحتاج لفتح التطبيق أثناء الالتقاط.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             SectionCard(title = "ما الذي يحدث هنا؟") {
