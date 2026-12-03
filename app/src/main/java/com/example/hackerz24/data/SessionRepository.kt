@@ -3,8 +3,8 @@ package com.example.hackerz24.data
 import android.content.Context
 import com.example.hackerz24.model.Annotation
 import com.example.hackerz24.model.CapturedSession
-import com.example.hackerz24.model.Cookie
 import com.example.hackerz24.model.SessionJson
+import com.example.hackerz24.model.SessionMerger
 import org.json.JSONObject
 import java.io.File
 
@@ -28,15 +28,8 @@ class SessionRepository private constructor(context: Context) {
      */
     fun upsert(session: CapturedSession): List<CapturedSession> = synchronized(LOCK) {
         val list = loadUnlocked()
-        val index = list.indexOfFirst { existing ->
-            existing.site.equals(session.site, ignoreCase = true) && (
-                (session.deviceKey.isNotBlank() && existing.deviceKey == session.deviceKey) ||
-                    (existing.source == session.source &&
-                        kotlin.math.abs(existing.capturedAtMillis - session.capturedAtMillis) < 20_000 &&
-                        (session.deviceKey.isBlank() || existing.deviceKey == session.deviceKey))
-                )
-        }
-        val merged = if (index >= 0) merge(list[index], session) else session
+        val index = SessionMerger.relatedIndex(list, session)
+        val merged = if (index >= 0) SessionMerger.merge(list[index], session) else session
         val out = (list.filterIndexed { i, _ -> i != index } + merged)
             .sortedByDescending { it.capturedAtMillis }
         saveUnlocked(out)
@@ -63,12 +56,9 @@ class SessionRepository private constructor(context: Context) {
         if (imported.isEmpty()) return@synchronized loadUnlocked()
         var list = loadUnlocked()
         imported.forEach { incoming ->
-            val index = list.indexOfFirst {
-                it.site.equals(incoming.site, ignoreCase = true) &&
-                    it.deviceKey == incoming.deviceKey && incoming.deviceKey.isNotBlank()
-            }
+            val index = SessionMerger.importIndex(list, incoming)
             list = if (index >= 0) {
-                list.filterIndexed { i, _ -> i != index } + merge(list[index], incoming)
+                list.filterIndexed { i, _ -> i != index } + SessionMerger.merge(list[index], incoming)
             } else {
                 list + incoming
             }
@@ -166,30 +156,6 @@ class SessionRepository private constructor(context: Context) {
         } catch (_: Exception) {
             // A failed write must never crash the app.
         }
-    }
-
-    private fun merge(old: CapturedSession, new: CapturedSession): CapturedSession {
-        val cookies = linkedMapOf<String, Cookie>()
-        old.cookies.forEach { cookies["${it.name}@${it.domain}"] = it }
-        new.cookies.forEach { cookies["${it.name}@${it.domain}"] = it }
-        val fields = linkedMapOf<String, String>().apply {
-            putAll(old.fields)
-            putAll(new.fields)
-        }
-        return old.copy(
-            deviceKey = new.deviceKey.ifBlank { old.deviceKey },
-            deviceId = new.deviceId.ifBlank { old.deviceId },
-            userAgent = new.userAgent.ifBlank { old.userAgent },
-            cookies = cookies.values.toList(),
-            deviceType = new.deviceType.ifBlank { old.deviceType },
-            osVersion = new.osVersion.ifBlank { old.osVersion },
-            numId = new.numId.ifBlank { old.numId },
-            password = new.password.ifBlank { old.password },
-            capturedAtMillis = maxOf(old.capturedAtMillis, new.capturedAtMillis),
-            source = new.source.ifBlank { old.source },
-            url = new.url.ifBlank { old.url },
-            fields = fields
-        )
     }
 
     companion object {

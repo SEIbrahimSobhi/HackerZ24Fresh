@@ -48,6 +48,27 @@ data class ApplyReport(
 }
 
 /**
+ * Pure outcome rules for one replay, kept out of the Android/WebView code so
+ * they can be unit tested directly.
+ *
+ * HttpOnly cookies never appear in getCookie(), so [visible] being smaller
+ * than [accepted] is not an error; only a total rejection fails.
+ */
+object ApplyOutcomeRules {
+    fun outcome(
+        planned: Int,
+        accepted: Int,
+        visible: Int,
+        userAgentApplied: Boolean,
+    ): ApplyOutcome = when {
+        planned == 0 && !userAgentApplied -> ApplyOutcome.FAILED
+        planned > 0 && accepted == 0 && visible == 0 -> ApplyOutcome.FAILED
+        planned > 0 && accepted < planned -> ApplyOutcome.PARTIAL
+        else -> ApplyOutcome.APPLIED
+    }
+}
+
+/**
  * Last apply report, shared between the browser layer and the UI.
  * SessionApplier publishes; HackerZ24ViewModel mirrors it into its Ui state.
  */

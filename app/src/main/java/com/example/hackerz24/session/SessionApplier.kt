@@ -78,12 +78,12 @@ object SessionApplier {
                     .take(6)
             }
 
-            val outcome = when {
-                planned == 0 && !userAgentApplied -> ApplyOutcome.FAILED
-                planned > 0 && accepted == 0 && visibleNames.isEmpty() -> ApplyOutcome.FAILED
-                planned > 0 && accepted < planned -> ApplyOutcome.PARTIAL
-                else -> ApplyOutcome.APPLIED
-            }
+            val outcome = ApplyOutcomeRules.outcome(
+                planned = planned,
+                accepted = accepted,
+                visible = visibleNames.size,
+                userAgentApplied = userAgentApplied,
+            )
 
             val report = ApplyReport(
                 sessionId = session.id,

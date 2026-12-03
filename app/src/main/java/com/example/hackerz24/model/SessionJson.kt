@@ -34,9 +34,7 @@ object SessionJson {
         })
         put("fields", JSONObject().also { obj ->
             s.fields.forEach { (k, v) ->
-                val isUnstableId = k.equals("device_id", true) ||
-                    k.equals("ls_device_id", true) || k.equals("ss_device_id", true)
-                if (includeAdvanced || !isUnstableId) obj.put(k, v)
+                if (includeAdvanced || !isUnstableId(k)) obj.put(k, v)
             }
         })
     }
@@ -122,6 +120,9 @@ object SessionJson {
             })
             safe.put("fields", JSONObject().also { obj ->
                 s.fields.forEach { (k, v) ->
+                    // device_id is unstable and must never reappear in a
+                    // shared/exported payload, even in the masked branch.
+                    if (isUnstableId(k)) return@forEach
                     val sensitive = listOf("pass", "pwd", "num", "token", "secret", "cookie")
                         .any { k.contains(it, ignoreCase = true) }
                     obj.put(k, if (sensitive) "***" else v)
@@ -130,6 +131,14 @@ object SessionJson {
         }
         return safe.toString(2)
     }
+
+    /** Unstable portal identifiers that are not part of a shared session. */
+    private fun isUnstableId(key: String): Boolean =
+        key.equals("device_id", true) ||
+            key.equals("deviceid", true) ||
+            key.equals("met_device_id", true) ||
+            key.equals("ls_device_id", true) ||
+            key.equals("ss_device_id", true)
 
     private fun mask(v: String): String = when {
         v.isBlank() -> ""

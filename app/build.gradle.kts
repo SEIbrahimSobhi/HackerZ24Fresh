@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.hackerz24"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.1.4"
+        versionCode = 10
+        versionName = "1.1.5"
         buildConfigField(
             "String",
             "SIGNATURE_SHA256",
@@ -93,4 +93,9 @@ dependencies {
     implementation("org.bouncycastle:bcpkix-jdk15to18:1.78.1")
 
     // Raw VpnService -> TCP needs a proven native tunnel (scaffold seam). TODO(verify)
+
+    // JVM unit tests: pure parsing/merge/JSON/share logic, no Android runtime.
+    testImplementation("junit:junit:4.13.2")
+    // Real org.json implementation; the mockable android.jar only throws.
+    testImplementation("org.json:json:20240303")
 }
