@@ -30,8 +30,7 @@ class SessionRepository private constructor(context: Context) {
         val list = loadUnlocked()
         val index = list.indexOfFirst { existing ->
             existing.site.equals(session.site, ignoreCase = true) && (
-                (session.deviceKey.isNotBlank() && session.deviceId.isNotBlank() &&
-                    existing.deviceKey == session.deviceKey && existing.deviceId == session.deviceId) ||
+                (session.deviceKey.isNotBlank() && existing.deviceKey == session.deviceKey) ||
                     (existing.source == session.source &&
                         kotlin.math.abs(existing.capturedAtMillis - session.capturedAtMillis) < 20_000 &&
                         (session.deviceKey.isBlank() || existing.deviceKey == session.deviceKey))
@@ -66,8 +65,7 @@ class SessionRepository private constructor(context: Context) {
         imported.forEach { incoming ->
             val index = list.indexOfFirst {
                 it.site.equals(incoming.site, ignoreCase = true) &&
-                    it.deviceKey == incoming.deviceKey && it.deviceId == incoming.deviceId &&
-                    (incoming.deviceKey.isNotBlank() || incoming.deviceId.isNotBlank())
+                    it.deviceKey == incoming.deviceKey && incoming.deviceKey.isNotBlank()
             }
             list = if (index >= 0) {
                 list.filterIndexed { i, _ -> i != index } + merge(list[index], incoming)

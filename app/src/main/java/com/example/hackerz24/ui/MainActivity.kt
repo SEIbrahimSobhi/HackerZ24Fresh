@@ -314,6 +314,7 @@ fun AppRoot(vm: HackerZ24ViewModel) {
                                         SessionDetailScreen.SessionOverview(
                                             session = session,
                                             annotations = state.annotations,
+                                            showAdvanced = state.showAdvanced,
                                             onValue = { vm.openValueDetail(it) },
                                             onCookie = { vm.openCookieDetail(it) },
                                         )

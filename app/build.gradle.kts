@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.hackerz24"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.0"
+        versionCode = 5
+        versionName = "1.1.0"
         buildConfigField(
             "String",
             "SIGNATURE_SHA256",

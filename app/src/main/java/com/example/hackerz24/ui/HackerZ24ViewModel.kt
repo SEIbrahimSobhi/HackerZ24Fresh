@@ -65,10 +65,16 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         val pendingApply: CapturedSession? = null,
         val busy: Boolean = false,
         // Chrome skin extras
-        val bottomOmnibox: Boolean = false,
+        val bottomOmnibox: Boolean = true,
         val dynamicColor: Boolean = true,
-        val secureScreen: Boolean = true,
-        val autoApplySession: Boolean = false,
+        val secureScreen: Boolean = false,
+        val autoApplySession: Boolean = true,
+        // New default-on behaviour features
+        val autoStopVpn: Boolean = true,
+        val showAdvanced: Boolean = false,
+        val confirmSessionSwitch: Boolean = true,
+        val warnBeforeShare: Boolean = true,
+        val activeSessionId: String? = null,
         // Animated confirmation of an automatic capture
         val capturePulse: Long = 0L,
         val captureLabel: String = "",
@@ -95,11 +101,18 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
             dynamicColor = prefs.dynamicColor,
             secureScreen = prefs.secureScreen,
             autoApplySession = prefs.autoApplySession,
+            autoStopVpn = prefs.autoStopVpn,
+            showAdvanced = prefs.showAdvanced,
+            confirmSessionSwitch = prefs.confirmSessionSwitch,
+            warnBeforeShare = prefs.warnBeforeShare,
         )
     )
 
     private val backStack = ArrayDeque<Screen>()
     val state: StateFlow<Ui> = _state.asStateFlow()
+
+    /** True once per VPN run; prevents repeated auto-stop on every mdk request. */
+    private var autoStopArmed = true
 
     val target = "https://student.metmans.edu.eg"
     val targetHost = "student.metmans.edu.eg"
@@ -118,7 +131,6 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
                         capturePulse = s.capturePulse + 1,
                         captureLabel = when {
                             captured.deviceKey.isNotBlank() -> "تم سحب mdk تلقائيًا"
-                            captured.deviceId.isNotBlank() -> "تم سحب device_id تلقائيًا"
                             captured.cookies.isNotEmpty() -> "تم سحب الجلسة والكوكيز تلقائيًا"
                             else -> "تم سحب بيانات الصفحة تلقائيًا"
                         },
@@ -126,6 +138,15 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (_state.value.autoApplySession) {
                     _state.update { it.copy(pendingApply = captured) }
+                }
+                // mdk is the stable binding we wait for. Once it is captured,
+                // close the VPN so the user gets a clean, normal Chrome session.
+                if (captured.deviceKey.isNotBlank() && _state.value.autoStopVpn && autoStopArmed) {
+                    autoStopArmed = false
+                    kotlinx.coroutines.delay(1_200L)
+                    vpn.stop()
+                    message("تم سحب mdk بنجاح — أُغلق VPN تلقائيًا. يمكنك الآن استخدام الجلسة بشكل طبيعي.")
+                    LogBus.add("capture", "auto-stopped VPN after stable mdk capture")
                 }
             }
         }
@@ -231,6 +252,30 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(autoApplySession = value) }
     }
 
+    fun toggleAutoStopVpn() {
+        val value = !_state.value.autoStopVpn
+        prefs.autoStopVpn = value
+        _state.update { it.copy(autoStopVpn = value) }
+    }
+
+    fun toggleShowAdvanced() {
+        val value = !_state.value.showAdvanced
+        prefs.showAdvanced = value
+        _state.update { it.copy(showAdvanced = value) }
+    }
+
+    fun toggleConfirmSessionSwitch() {
+        val value = !_state.value.confirmSessionSwitch
+        prefs.confirmSessionSwitch = value
+        _state.update { it.copy(confirmSessionSwitch = value) }
+    }
+
+    fun toggleWarnBeforeShare() {
+        val value = !_state.value.warnBeforeShare
+        prefs.warnBeforeShare = value
+        _state.update { it.copy(warnBeforeShare = value) }
+    }
+
     /** Drawer destinations reset the stack; detail pages push onto it. */
     fun navigate(screen: Screen) {
         val current = _state.value.screen
@@ -316,6 +361,7 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
     fun startVpnNow() {
         val port = _state.value.proxyPort
         prefs.lastPort = port
+        autoStopArmed = true
         vpn.startVpn(port)
         message("جارٍ تشغيل VPN والوكيل المحلي على المنفذ $port…")
     }
@@ -323,6 +369,7 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
     fun startProxyNow() {
         val port = _state.value.proxyPort
         prefs.lastPort = port
+        autoStopArmed = true
         vpn.startProxyOnly(port)
         message("جارٍ تشغيل الوكيل المحلي فقط على المنفذ $port…")
     }
@@ -364,7 +411,46 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun applySession(session: CapturedSession) {
-        _state.update { it.copy(screen = Screen.Browser, pendingApply = session) }
+        _state.update {
+            it.copy(
+                screen = Screen.Browser,
+                pendingApply = session,
+                activeSessionId = session.id,
+            )
+        }
+    }
+
+    /**
+     * Switch to a different account/session cleanly: wipe the internal
+     * browser context first, then replay only the chosen session so no cookies
+     * from the previous account survive.
+     */
+    fun switchSession(session: CapturedSession) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    // removeAllCookies is async; wait briefly so the old account's
+                    // cookies are gone before the new session is replayed.
+                    val latch = java.util.concurrent.CountDownLatch(1)
+                    CookieManager.getInstance().removeAllCookies { latch.countDown() }
+                    latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                    CookieManager.getInstance().flush()
+                    WebStorage.getInstance().deleteAllData()
+                    WebViewDatabase.getInstance(getApplication())
+                        .clearHttpAuthUsernamePassword()
+                }.onFailure { LogBus.add("session", "switch clean: ${it.message}") }
+            }
+            withContext(Dispatchers.Main) {
+                _state.update {
+                    it.copy(
+                        screen = Screen.Browser,
+                        pendingApply = session,
+                        activeSessionId = session.id,
+                        message = "تم تنظيف الجلسة السابقة وتطبيق الجلسة الجديدة",
+                    )
+                }
+            }
+        }
     }
 
     fun consumePendingApply() {
@@ -434,7 +520,7 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         val sessions = _state.value.sessions
         if (sessions.isEmpty()) return message("لا توجد جلسات للتصدير")
         val name = "HackerZ24-sessions-${stamp()}.json"
-        val bytes = SessionJson.encode(sessions).toByteArray(Charsets.UTF_8)
+        val bytes = SessionJson.encodeForShare(sessions).toByteArray(Charsets.UTF_8)
         val location = FileExporter.save(getApplication(), name, "application/json", bytes)
         message(if (location != null) "تم تصدير ${sessions.size} جلسة إلى $location" else "تعذر التصدير")
     }
@@ -508,7 +594,7 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
     private fun isUseful(session: CapturedSession): Boolean {
         if (session.isCompleteBinding || session.hasLogin) return true
         val names = setOf(
-            "mdk", "device_key", "met_device_key", "device_id",
+            "mdk", "device_key", "met_device_key",
             "phpsessid", "ci_session", "laravel_session", "met_session", "token"
         )
         if (session.cookies.any { it.name.lowercase() in names }) return true

@@ -74,6 +74,15 @@ object WebViewCapture {
             }catch(e){}
           }
           window.__hz24_send=send;
+          var lastNet=0;
+          function netSend(o){
+            try{
+              var now=Date.now();
+              if(now-lastNet<700){return;}
+              lastNet=now;
+              send(o);
+            }catch(e){}
+          }
           try{send();}catch(e){}
           document.addEventListener('submit',function(e){
             var o={};
@@ -91,7 +100,7 @@ object WebViewCapture {
                   var body=args[1]&&args[1].body;
                   var o={};
                   if(typeof body==='string'){ o.__body=body; }
-                  send(o);
+                  netSend(o);
                 }catch(e){}
                 return nativeFetch.apply(this,arguments);
               };
@@ -108,7 +117,7 @@ object WebViewCapture {
               try{
                 var o={__request:this.__hz24_url||''};
                 if(typeof body==='string'){o.__body=body;}
-                send(o);
+                netSend(o);
               }catch(e){}
               return nativeSend.apply(this,arguments);
             };
@@ -184,8 +193,9 @@ object WebViewCapture {
     }
 
     fun currentCookies(): List<Cookie> {
+        // No flush() here: getCookie already returns the in-memory value and
+        // flushing on every fetch/XHR caused unnecessary disk I/O (slowness).
         val manager = CookieManager.getInstance()
-        manager.flush()
         val merged = linkedMapOf<String, Cookie>()
         listOf(BASE, "https://metmans.edu.eg", "https://student.metmans.edu.eg").forEach { url ->
             CaptureParser.cookiesFromHeader(manager.getCookie(url).orEmpty()).forEach {

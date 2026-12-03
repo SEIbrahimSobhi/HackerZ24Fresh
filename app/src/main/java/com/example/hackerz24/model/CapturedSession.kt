@@ -27,8 +27,12 @@ data class CapturedSession(
     val url: String = "",
     val fields: Map<String, String> = emptyMap()
 ) {
+    /**
+     * mdk (device_key / met_device_key) is the only stable binding identity.
+     * device_id is intentionally ignored: it changes between contexts.
+     */
     val isCompleteBinding: Boolean
-        get() = deviceKey.isNotBlank() || deviceId.isNotBlank()
+        get() = deviceKey.isNotBlank()
 
     val hasLogin: Boolean
         get() = numId.isNotBlank() || password.isNotBlank()

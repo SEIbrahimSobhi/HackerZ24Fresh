@@ -105,15 +105,39 @@ fun SettingsScreen(
             SectionCard(title = "الخصوصية والأمان") {
                 SwitchRow(
                     title = "منع لقطات الشاشة",
-                    body = "يمنع لقطات الشاشة وظهور المحتوى في النافذة الأخيرة عند عرض القيم والكوكيز.",
+                    body = "مطفأ افتراضيًا لتتمكن من أخذ سكرين عادي. شغّله إذا أردت حماية شاشة القيم والكوكيز.",
                     checked = state.secureScreen,
                     onToggle = { vm.toggleSecureScreen() },
                 )
                 SwitchRow(
                     title = "تطبيق الجلسة تلقائيًا",
-                    body = "بمجرد التقاط جلسة جديدة يتم تطبيقها على المتصفح الداخلي دون ضغط زر.",
+                    body = "بمجرد التقاط mdk يتم تطبيقه على المتصفح الداخلي (WebView) دون ضغط زر. لا يؤثر على Chrome الخارجي.",
                     checked = state.autoApplySession,
                     onToggle = { vm.toggleAutoApply() },
+                )
+                SwitchRow(
+                    title = "إغلاق VPN بعد التقاط mdk",
+                    body = "بعد سحب mdk بنجاح يُغلق VPN تلقائيًا ليعمل Chrome بشكل طبيعي دون تحذيرات الوكيل.",
+                    checked = state.autoStopVpn,
+                    onToggle = { vm.toggleAutoStopVpn() },
+                )
+                SwitchRow(
+                    title = "تأكيد عند تبديل الجلسة",
+                    body = "طلب تأكيد قبل مسح بيانات الجلسة الحالية وتطبيق جلسة أخرى.",
+                    checked = state.confirmSessionSwitch,
+                    onToggle = { vm.toggleConfirmSessionSwitch() },
+                )
+                SwitchRow(
+                    title = "تحذير قبل المشاركة",
+                    body = "تنبيه قصير قبل مشاركة ملف جلسة يحتوي بيانات حساسة.",
+                    checked = state.warnBeforeShare,
+                    onToggle = { vm.toggleWarnBeforeShare() },
+                )
+                SwitchRow(
+                    title = "الحقول المتقدمة",
+                    body = "إظهار device_id وحقول التشخيص. mdk وحده يظهر في الوضع العادي لأن device_id يتغير دائمًا.",
+                    checked = state.showAdvanced,
+                    onToggle = { vm.toggleShowAdvanced() },
                 )
                 if (state.integrityWarning.isNotBlank()) {
                     androidx.compose.material3.Text(
@@ -175,7 +199,7 @@ fun SettingsScreen(
             }
 
             SectionCard(title = "معلومات") {
-                KeyValueRow("الإصدار", "1.0.0")
+                KeyValueRow("الإصدار", "1.1.0")
                 KeyValueRow("الهدف", "student.metmans.edu.eg", mono = true)
                 KeyValueRow("التخزين", "AES-GCM + Android Keystore", mono = true)
                 Text(

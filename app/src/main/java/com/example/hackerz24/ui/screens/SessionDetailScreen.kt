@@ -38,6 +38,7 @@ object SessionDetailScreen {
     fun SessionOverview(
         session: CapturedSession,
         annotations: Map<String, Annotation>,
+        showAdvanced: Boolean,
         onValue: (String) -> Unit,
         onCookie: (String) -> Unit,
     ) {
@@ -52,7 +53,9 @@ object SessionDetailScreen {
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
             }
-            items(session.fields.toList()) { (key, value) ->
+            items(session.fields.toList().filter { (key, _) ->
+                showAdvanced || !key.equals("device_id", true)
+            }) { (key, value) ->
                 DetailRow(
                     title = key,
                     value = value,

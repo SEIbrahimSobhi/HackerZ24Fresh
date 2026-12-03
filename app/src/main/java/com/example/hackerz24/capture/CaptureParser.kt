@@ -112,10 +112,16 @@ object CaptureParser {
         val numId = fromFields(*NUM_ID_KEYS.toTypedArray())
         val password = fromFields(*PASSWORD_KEYS.toTypedArray())
 
+        // Keep device_id out of the displayed/exported field map. It is still
+        // kept on the model for internal diagnostics only; mdk is the identity.
         val mergedFields = linkedMapOf<String, String>().apply {
-            putAll(fields)
+            fields.forEach { (k, v) ->
+                val isUnstableId = k.equals("device_id", true) ||
+                    k.equals("deviceid", true) || k.equals("met_device_id", true) ||
+                    k.equals("ls_device_id", true) || k.equals("ss_device_id", true)
+                if (!isUnstableId) put(k, v)
+            }
             if (deviceKey.isNotBlank()) put("device_key", deviceKey)
-            if (deviceId.isNotBlank()) put("device_id", deviceId)
         }
 
         return CapturedSession(

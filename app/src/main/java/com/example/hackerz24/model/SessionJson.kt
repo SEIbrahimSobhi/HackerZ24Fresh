@@ -6,13 +6,14 @@ import org.json.JSONObject
 /** JSON is only used locally: encrypted file, clipboard and explicit user export. */
 object SessionJson {
 
-    fun toJson(s: CapturedSession): JSONObject = JSONObject().apply {
+    fun toJson(s: CapturedSession, includeAdvanced: Boolean = true): JSONObject = JSONObject().apply {
         put("id", s.id)
         put("site", s.site)
         put("device_key", s.deviceKey)
         // Backwards-compatible aliases so old exports still import.
         put("mdk", s.deviceKey)
-        put("device_id", s.deviceId)
+        // device_id is unstable and is not part of a shared session by default.
+        if (includeAdvanced) put("device_id", s.deviceId)
         put("user_agent", s.userAgent)
         put("device_type", s.deviceType)
         put("os_version", s.osVersion)
@@ -32,7 +33,11 @@ object SessionJson {
             }
         })
         put("fields", JSONObject().also { obj ->
-            s.fields.forEach { (k, v) -> obj.put(k, v) }
+            s.fields.forEach { (k, v) ->
+                val isUnstableId = k.equals("device_id", true) ||
+                    k.equals("ls_device_id", true) || k.equals("ss_device_id", true)
+                if (includeAdvanced || !isUnstableId) obj.put(k, v)
+            }
         })
     }
 
@@ -73,8 +78,13 @@ object SessionJson {
         )
     }
 
+    /** Internal encrypted storage keeps advanced fields for diagnostics. */
     fun encode(list: List<CapturedSession>): String =
-        JSONArray().also { arr -> list.forEach { arr.put(toJson(it)) } }.toString()
+        JSONArray().also { arr -> list.forEach { arr.put(toJson(it, includeAdvanced = true)) } }.toString()
+
+    /** Exported/shared files focus on the stable mdk and never include device_id. */
+    fun encodeForShare(list: List<CapturedSession>): String =
+        JSONArray().also { arr -> list.forEach { arr.put(toJson(it, includeAdvanced = false)) } }.toString()
 
     /** Accepts an array, a single object, or a full share text containing an array. */
     fun decode(text: String): List<CapturedSession> {
@@ -96,7 +106,7 @@ object SessionJson {
     }
 
     fun shareText(s: CapturedSession, includeSecrets: Boolean): String {
-        val safe = toJson(s)
+        val safe = toJson(s, includeAdvanced = false)
         if (!includeSecrets) {
             safe.put("password", "***")
             safe.put("num_id", mask(s.numId))

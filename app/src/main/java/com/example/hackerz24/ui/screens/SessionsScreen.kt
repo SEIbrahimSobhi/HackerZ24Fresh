@@ -68,6 +68,8 @@ fun SessionsScreen(
     var importOpen by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
+    var pendingSwitch by remember { mutableStateOf<CapturedSession?>(null) }
+    var pendingShare by remember { mutableStateOf<CapturedSession?>(null) }
 
     HzScaffold(
         title = "الجلسات (${state.sessions.size})",
@@ -92,7 +94,7 @@ fun SessionsScreen(
                 EmptyState(
                     title = "لا توجد جلسات بعد",
                     body = "سجّل الدخول من المتصفح الداخلي، أو شغّل VPN وافتح Chrome. " +
-                        "سيظهر هنا mdk / device_key / device_id والكوكيز تلقائيًا."
+                        "سيظهر هنا mdk (الثابت) والكوكيز تلقائيًا."
                 )
                 Callout(
                     "التقاط WebView يعمل دون VPN. التقاط Chrome يحتاج الشهادة + VPN.",
@@ -110,10 +112,22 @@ fun SessionsScreen(
                 items(state.sessions, key = { it.id }) { session ->
                     SessionCard(
                         session = session,
-                        onApply = { vm.applySession(session) },
+                        showAdvanced = state.showAdvanced,
+                        onApply = {
+                            if (state.confirmSessionSwitch &&
+                                state.activeSessionId != null &&
+                                state.activeSessionId != session.id
+                            ) {
+                                pendingSwitch = session
+                            } else {
+                                vm.switchSession(session)
+                            }
+                        },
                         onDetail = { onOpenDetail(session.id) },
                         onCopy = { vm.copySession(session) },
-                        onShare = { vm.shareSession(session) },
+                        onShare = {
+                            if (state.warnBeforeShare) pendingShare = session else vm.shareSession(session)
+                        },
                         onExport = { vm.exportSession(session) },
                         onDelete = { vm.deleteSession(session.id) }
                     )
@@ -173,12 +187,58 @@ fun SessionsScreen(
             }
         )
     }
+
+    pendingSwitch?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingSwitch = null },
+            title = { Text("تبديل الجلسة النشطة؟") },
+            text = {
+                Text(
+                    "سيتم مسح كوكيز وبيانات المتصفح الداخلي للجلسة الحالية، ثم تطبيق جلسة " +
+                        "${target.site} فقط. هذا يمنع خلط الحسابات. الجلسات المحفوظة لا تُحذف."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.switchSession(target)
+                    pendingSwitch = null
+                }) { Text("تبديل") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSwitch = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    pendingShare?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingShare = null },
+            title = { Text("مشاركة ملف الجلسة؟") },
+            text = {
+                Text(
+                    "الملف يحتوي على mdk والكوكيز وبيانات الدخول الخاصة بك. " +
+                        "شاركه فقط مع جهازك أنت أو مع شخص تثق به تمامًا. " +
+                        "إغلاق VPN بعد الالتقاط لا يلغي صلاحية هذه البيانات."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.shareSession(target)
+                    pendingShare = null
+                }) { Text("مشاركة") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingShare = null }) { Text("إلغاء") }
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SessionCard(
     session: CapturedSession,
+    showAdvanced: Boolean,
     onApply: () -> Unit,
     onDetail: () -> Unit,
     onCopy: () -> Unit,
@@ -226,10 +286,10 @@ private fun SessionCard(
             if (session.deviceKey.isNotBlank()) {
                 KeyValueRow("mdk / device_key", session.deviceKey, mono = true, maxLines = 2)
             }
-            if (session.deviceId.isNotBlank()) {
-                KeyValueRow("device_id", session.deviceId, mono = true, maxLines = 1)
+            if (showAdvanced && session.deviceId.isNotBlank()) {
+                KeyValueRow("device_id (متغير)", session.deviceId, mono = true, maxLines = 1)
             }
-            if (session.deviceKey.isBlank() && session.deviceId.isBlank()) {
+            if (session.deviceKey.isBlank()) {
                 Text(
                     "لم يُلتقط mdk بعد — الجلسة تحتوي كوكيز/بيانات دخول فقط.",
                     style = MaterialTheme.typography.bodySmall,
@@ -280,7 +340,7 @@ private fun SessionCard(
                 OutlinedButton(onClick = onApply) {
                     Icon(Icons.Outlined.PlayArrow, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(3.dp))
-                    Text("تطبيق")
+                    Text("تطبيق / تبديل")
                 }
                 OutlinedButton(onClick = onDetail) {
                     Icon(Icons.Outlined.Article, null, Modifier.size(16.dp))

@@ -194,6 +194,31 @@ fun VpnScreen(
                 }
             }
 
+            SectionCard(title = "إذا ظهر «الاتصال غير خاص» في Chrome") {
+                Callout(
+                    "هذا التحذير يعني أن Chrome لا يثق بشهادة Hacker Z24 بعد. " +
+                        "الحل ليس الضغط على «متابعة إلى الموقع (غير آمن)»، بل تثبيت الشهادة بشكل صحيح " +
+                        "ثم إغلاق Chrome تمامًا من التطبيقات الحديثة وفتحه مرة أخرى من زر «فتح Chrome» هنا.",
+                    title = "لا تتجاهل التحذير",
+                    color = MaterialTheme.colorScheme.error
+                )
+                Text(
+                    "1) ثبّت الشهادة واختر «CA certificate». 2) أغلق Chrome من التطبيقات الحديثة (اسحبه للأعلى). " +
+                        "3) شغّل VPN. 4) اضغط «فتح Chrome». 5) سجّل الدخول؛ ينبغي ألا يظهر التحذير.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onInstallCa) { Text("تثبيت الشهادة") }
+                    OutlinedButton(onClick = { vm.openSecuritySettings() }) {
+                        Icon(Icons.Outlined.Shield, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("إعدادات الأمان")
+                    }
+                    TextButton(onClick = { vm.navigate(Screen.Guide) }) { Text("الدليل") }
+                }
+            }
+
             SectionCard(title = "استكشاف الأخطاء") {
                 Callout(
                     "إذا لم يظهر أي التقاط: تأكد أن الشهادة مثبتة كـ CA للمستخدم، وأن VPN يعمل، " +
