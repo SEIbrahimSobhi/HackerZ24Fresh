@@ -198,6 +198,22 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 > إن ظهر أن `platforms;android-35` غير مثبت:
 > `sdkmanager "platforms;android-35" "build-tools;35.0.0"`
 
+### البناء السحابي (بدون كالي قوية)
+
+كل push إلى `main` يبني التطبيق ويشغّل الاختبارات على GitHub Actions، ثم يحدّث
+إصدارًا باسم `latest` يحمل `app-debug.apk`. مناسب لجهاز ضعيف الذاكرة لأن البناء
+يحدث على خوادم GitHub وليس عندك.
+
+رابط التنزيل المباشر على الهاتف (المستودع عام، لا يحتاج حسابًا):
+
+```text
+https://github.com/SEIbrahimSobhi/HackerZ24Fresh/releases/download/latest/app-debug.apk
+```
+
+- الملف الناتج **debug**، لذا قد يظهر تحذير Play Protect.
+- لتشغيل البناء يدويًا: تبويب **Actions** ← **Build APK** ← **Run workflow**.
+- لتثبيت نهائي بدون تحذيرات متكررة، ابنِ نسخة release موقّعة كما في القسم التالي.
+
 ### بناء Release موقّع (موصى به للتثبيت النهائي)
 
 أنشئ keystore مرة واحدة على جهازك (**لا ترفعه إلى GitHub أبدًا**):
