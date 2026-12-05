@@ -30,11 +30,32 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android packages
-        run: sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      # GitHub's ubuntu image already ships an Android SDK; the third-party
+      # setup action proved unreliable, so reuse the preinstalled one and only
+      # add the packages the project needs.
+      - name: Prepare Android SDK
+        run: |
+          set -e
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="$SDK"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          for c in "$SDK/cmdline-tools/latest/bin" "$SDK/cmdline-tools/bin"; do
+            if [ -x "$c/sdkmanager" ]; then
+              export PATH="$c:$PATH"
+              echo "$c" >> "$GITHUB_PATH"
+              break
+            fi
+          done
+          if command -v sdkmanager >/dev/null 2>&1; then
+            yes | sdkmanager --licenses >/dev/null 2>&1 || true
+            sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "platform-tools" || true
+          else
+            echo "sdkmanager not found; relying on the preinstalled SDK"
+          fi
+          echo "platforms:"; ls "$SDK/platforms" || true
+          echo "build-tools:"; ls "$SDK/build-tools" || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
