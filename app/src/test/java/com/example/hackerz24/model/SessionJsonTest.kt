@@ -207,4 +207,54 @@ class SessionJsonTest {
         assertEquals(1, decoded.cookies.size)
         assertEquals("b", decoded.cookies.single().value)
     }
+
+    @Test
+    fun `raw text keeps secrets and device id for the inspector`() {
+        val raw = SessionJson.rawText(session())
+
+        assertTrue(raw.contains("secret-pw"))
+        assertTrue(raw.contains("sess-1"))
+        assertTrue(raw.contains("dev-123"))
+        assertTrue(raw.contains("tok-1"))
+        assertTrue(raw.contains("\"device_id\""))
+        assertTrue(raw.contains("mdk-abc"))
+    }
+
+    @Test
+    fun `redacted raw keeps every key but hides secret values`() {
+        val redacted = SessionJson.redactedRawText(session())
+        val obj = JSONObject(redacted)
+
+        assertFalse(redacted.contains("secret-pw"))
+        assertFalse(redacted.contains("12345678"))
+        assertFalse(redacted.contains("sess-1"))
+        assertFalse(redacted.contains("dev-123"))
+        assertFalse(redacted.contains("tok-1"))
+        assertTrue(obj.has("device_id"))
+        assertTrue(obj.getJSONObject("fields").has("token"))
+        assertTrue(obj.getJSONObject("fields").has("ls_device_id"))
+        assertEquals("***", obj.getString("password"))
+        assertEquals("***", obj.getString("num_id"))
+        assertEquals("***", obj.getString("device_id"))
+        assertEquals("***", obj.getJSONObject("fields").getString("token"))
+        assertEquals("mobile", obj.getJSONObject("fields").getString("device_type"))
+        assertEquals("mdk-abc", obj.getString("device_key"))
+        assertEquals("***", obj.getJSONArray("cookies").getJSONObject(1).getString("value"))
+        assertEquals("PHPSESSID", obj.getJSONArray("cookies").getJSONObject(1).getString("name"))
+    }
+
+    @Test
+    fun `redacted raw drops url tokens until reveal`() {
+        val risky = session().copy(url = "https://student.metmans.edu.eg/login?token=zz9#frag")
+        val redacted = SessionJson.redactedRawText(risky)
+
+        assertFalse(redacted.contains("token=zz9"))
+        assertFalse(redacted.contains("#frag"))
+        assertEquals(
+            "https://student.metmans.edu.eg/login",
+            JSONObject(redacted).getString("url"),
+        )
+        // The full inspector keeps the original URL.
+        assertTrue(SessionJson.rawText(risky).contains("token=zz9"))
+    }
 }

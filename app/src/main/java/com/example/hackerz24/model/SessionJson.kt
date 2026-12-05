@@ -96,6 +96,47 @@ object SessionJson {
             list.forEach { arr.put(maskedJson(it)) }
         }.toString(2)
 
+    /**
+     * Full stored JSON, exactly what a full export contains: device_id and all
+     * secrets. Callers must show a warning and get explicit confirmation.
+     */
+    fun rawText(s: CapturedSession): String =
+        toJson(s, includeAdvanced = true).toString(2)
+
+    /**
+     * Raw shape with values hidden. Every key stays visible so the user can see
+     * what the portal sent, but passwords, cookie values, ids and unknown field
+     * values become "***". Non-secret metadata stays readable.
+     */
+    fun redactedRawText(s: CapturedSession): String {
+        val obj = toJson(s, includeAdvanced = true)
+        obj.put("password", redact(s.password))
+        obj.put("num_id", redact(s.numId))
+        obj.put("device_id", redact(s.deviceId))
+        // Query strings often carry one-time tokens; the redacted view keeps
+        // only the path so a token cannot leak before "reveal".
+        obj.put("url", s.url.substringBefore('?').substringBefore('#'))
+        obj.put("cookies", JSONArray().also { arr ->
+            s.cookies.forEach { c ->
+                arr.put(JSONObject().apply {
+                    put("name", c.name)
+                    put("value", redact(c.value))
+                    put("domain", c.domain)
+                    put("path", c.path)
+                })
+            }
+        })
+        obj.put("fields", JSONObject().also { out ->
+            s.fields.forEach { (k, v) ->
+                // Allowlist metadata; an unknown key could be a token.
+                out.put(k, if (k.lowercase() in SAFE_FIELD_KEYS) v else redact(v))
+            }
+        })
+        return obj.toString(2)
+    }
+
+    private fun redact(value: String): String = if (value.isBlank()) "" else "***"
+
     /** True when the text is a safe (secret-free) export produced by [encodeSafe]. */
     fun isMasked(text: String): Boolean {
         val json = jsonSlice(text)

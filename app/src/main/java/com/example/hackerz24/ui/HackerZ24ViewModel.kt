@@ -423,7 +423,7 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
     fun navigate(screen: Screen) {
         val current = _state.value.screen
         if (screen == current) return
-        if (screen !in setOf(Screen.SessionDetail, Screen.ValueDetail, Screen.CookieDetail)) {
+        if (screen !in setOf(Screen.SessionDetail, Screen.ValueDetail, Screen.CookieDetail, Screen.RawSession)) {
             backStack.clear()
         } else {
             backStack.addLast(current)
@@ -461,6 +461,43 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openCookieDetail(key: String) = openValueDetail("cookie:$key")
+
+    /** Raw inspector: only meaningful from an open session detail. */
+    fun openRawSession() {
+        val id = _state.value.detailSessionId ?: return
+        if (_state.value.sessions.none { it.id == id }) return
+        navigate(Screen.RawSession)
+    }
+
+    /** Explicit raw copy, including secrets. The UI confirms before calling. */
+    fun copyRawSession(session: CapturedSession) {
+        copyText(
+            SessionJson.rawText(session),
+            "تم نسخ البيانات الخام مع الأسرار — لا تشاركها",
+        )
+    }
+
+    /**
+     * Raw export is the only path that can write device_id, and it never runs
+     * automatically: the raw inspector calls it after an explicit confirmation.
+     */
+    fun exportRawSession(session: CapturedSession, share: Boolean) {
+        viewModelScope.launch {
+            val payload = withContext(Dispatchers.Default) { SessionJson.rawText(session) }
+            val name = "HackerZ24-session-raw-${stamp()}.json"
+            val bytes = payload.toByteArray(Charsets.UTF_8)
+            if (share) {
+                FileExporter.share(getApplication(), name, "application/json", bytes)
+                message("تم فتح مشاركة نسخة خام بكل الأسرار")
+            } else {
+                val location = FileExporter.save(getApplication(), name, "application/json", bytes)
+                message(
+                    if (location != null) "تم حفظ النسخة الخام في $location"
+                    else "تعذر الحفظ"
+                )
+            }
+        }
+    }
 
     fun saveAnnotation(key: String, note: String, enabled: Boolean) {
         val id = _state.value.detailSessionId ?: return

@@ -55,6 +55,7 @@ import com.example.hackerz24.ui.screens.AboutScreen
 import com.example.hackerz24.ui.screens.CertificateScreen
 import com.example.hackerz24.ui.screens.GuideScreen
 import com.example.hackerz24.ui.screens.LogsScreen
+import com.example.hackerz24.ui.screens.RawSessionScreen
 import com.example.hackerz24.ui.screens.SessionDetailScreen
 import com.example.hackerz24.ui.screens.SessionsScreen
 import com.example.hackerz24.ui.screens.SettingsScreen
@@ -266,7 +267,7 @@ fun AppRoot(vm: HackerZ24ViewModel) {
     BackHandler(enabled = drawerState.isClosed) {
         when {
             state.screen in setOf(
-                Screen.SessionDetail, Screen.ValueDetail, Screen.CookieDetail
+                Screen.SessionDetail, Screen.ValueDetail, Screen.CookieDetail, Screen.RawSession
             ) -> {
                 if (!vm.back()) vm.navigate(Screen.Sessions)
             }
@@ -293,6 +294,10 @@ fun AppRoot(vm: HackerZ24ViewModel) {
         dynamicColorEnabled = state.dynamicColor,
     ) {
         Box(Modifier.fillMaxSize()) {
+            // While locked, the whole tree is disposed so no Dialog window can
+            // float above the lock layer. The WebView is owned by the
+            // controller and is reattached after unlocking.
+            if (!state.locked) {
             ModalNavigationDrawer(
                 drawerState = drawerState,
                 drawerContent = {
@@ -355,6 +360,8 @@ fun AppRoot(vm: HackerZ24ViewModel) {
                                             onReapply = { vm.reapplySession(session) },
                                             onValue = { vm.openValueDetail(it) },
                                             onCookie = { vm.openCookieDetail(it) },
+                                            onRaw = { vm.openRawSession() },
+                                            onEnableAdvanced = { vm.toggleShowAdvanced() },
                                         )
                                     } else {
                                         EmptyState("الجلسة غير موجودة", "ربما تم حذفها. ارجع إلى قائمة الجلسات.")
@@ -386,6 +393,26 @@ fun AppRoot(vm: HackerZ24ViewModel) {
                                         )
                                     } else {
                                         EmptyState("العنصر غير موجود", "ارجع إلى تفاصيل الجلسة.")
+                                    }
+                                }
+                            }
+                        }
+
+                        Screen.RawSession -> {
+                            val session = state.sessions.firstOrNull { it.id == state.detailSessionId }
+                            HzScaffold(title = Screen.RawSession.title, onMenu = openDrawer) { padding ->
+                                Box(Modifier.padding(padding)) {
+                                    if (session != null) {
+                                        RawSessionScreen(
+                                            session = session,
+                                            onCopySafe = { vm.copySession(session) },
+                                            onCopyRaw = { vm.copyRawSession(session) },
+                                            onExportRaw = { share ->
+                                                vm.exportRawSession(session, share)
+                                            },
+                                        )
+                                    } else {
+                                        EmptyState("الجلسة غير موجودة", "ربما تم حذفها. ارجع إلى قائمة الجلسات.")
                                     }
                                 }
                             }
@@ -465,6 +492,7 @@ fun AppRoot(vm: HackerZ24ViewModel) {
                         onDismiss = { vm.dismissEncryptedImport() },
                     )
                 }
+            }
             }
 
             LaunchedEffect(state.locked) {

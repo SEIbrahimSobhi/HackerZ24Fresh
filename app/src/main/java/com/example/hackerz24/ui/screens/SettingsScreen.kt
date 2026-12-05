@@ -141,7 +141,8 @@ fun SettingsScreen(
                 )
                 SwitchRow(
                     title = "الحقول المتقدمة",
-                    body = "إظهار device_id وحقول التشخيص. mdk وحده يظهر في الوضع العادي لأن device_id يتغير دائمًا.",
+                    body = "إظهار device_id وحقول التشخيص، وفتح «البيانات الخام» من تفاصيل الجلسة. " +
+                        "mdk وحده يظهر في الوضع العادي لأن device_id يتغير دائمًا.",
                     checked = state.showAdvanced,
                     onToggle = { vm.toggleShowAdvanced() },
                 )
@@ -245,7 +246,7 @@ fun SettingsScreen(
             }
 
             SectionCard(title = "معلومات") {
-                KeyValueRow("الإصدار", "1.2.2")
+                KeyValueRow("الإصدار", "1.2.3")
                 KeyValueRow("الهدف", "student.metmans.edu.eg", mono = true)
                 KeyValueRow("التخزين", "AES-GCM + Android Keystore", mono = true)
                 Text(

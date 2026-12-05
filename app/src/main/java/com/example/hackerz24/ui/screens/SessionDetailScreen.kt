@@ -47,6 +47,8 @@ object SessionDetailScreen {
         onReapply: () -> Unit,
         onValue: (String) -> Unit,
         onCookie: (String) -> Unit,
+        onRaw: () -> Unit,
+        onEnableAdvanced: () -> Unit,
     ) {
         LazyColumn(
             Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -61,6 +63,13 @@ object SessionDetailScreen {
             }
             item {
                 ApplyDiagnosticsCard(session = session, report = report, onReapply = onReapply)
+            }
+            item {
+                RawEntryCard(
+                    showAdvanced = showAdvanced,
+                    onOpenRaw = onRaw,
+                    onEnableAdvanced = onEnableAdvanced,
+                )
             }
             items(session.fields.toList().filter { (key, _) ->
                 showAdvanced || !key.equals("device_id", true)
@@ -80,6 +89,43 @@ object SessionDetailScreen {
                     annotated = annotations.containsKey("cookie:${cookie.name}@${cookie.domain}"),
                     onClick = { onCookie("${cookie.name}@${cookie.domain}") },
                 )
+            }
+        }
+    }
+
+    @Composable
+    private fun RawEntryCard(
+        showAdvanced: Boolean,
+        onOpenRaw: () -> Unit,
+        onEnableAdvanced: () -> Unit,
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("البيانات الخام", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (showAdvanced) {
+                        "عرض كل الحقول والكوكيز كما خُزّنت، بما فيها device_id. " +
+                            "القيم الحساسة مخفية حتى تطلب إظهارها."
+                    } else {
+                        "لعرض JSON الخام (بما فيه device_id والحقول غير المعروفة) " +
+                            "فعّل «الحقول المتقدمة». تبقى القيم الحساسة مخفية افتراضيًا."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = if (showAdvanced) onOpenRaw else onEnableAdvanced,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (showAdvanced) "فتح العرض الخام" else "تفعيل الوضع المتقدم")
+                }
             }
         }
     }

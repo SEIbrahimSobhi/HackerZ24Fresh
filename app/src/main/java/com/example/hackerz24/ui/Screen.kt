@@ -6,6 +6,7 @@ enum class Screen(val title: String) {
     SessionDetail("تفاصيل الجلسة"),
     ValueDetail("تفاصيل القيمة"),
     CookieDetail("تفاصيل الكوكي"),
+    RawSession("البيانات الخام"),
     Vpn("VPN والالتقاط"),
     Certificate("الشهادة"),
     Guide("الدليل"),
