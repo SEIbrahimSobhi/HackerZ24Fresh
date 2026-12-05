@@ -128,8 +128,9 @@ fun SettingsScreen(
                     onToggle = { vm.toggleConfirmSessionSwitch() },
                 )
                 SwitchRow(
-                    title = "تحذير قبل المشاركة",
-                    body = "تنبيه قصير قبل مشاركة ملف جلسة يحتوي بيانات حساسة.",
+                    title = "خيارات التصدير قبل المشاركة",
+                    body = "عند التفعيل تظهر خيارات: نسخة آمنة بدون أسرار، نسخة كاملة بتحذير، أو مشفّرة بكلمة مرور. " +
+                        "عند الإيقاف تُشارك نسخة آمنة مباشرة (بدون كلمة المرور أو قيم الكوكيز).",
                     checked = state.warnBeforeShare,
                     onToggle = { vm.toggleWarnBeforeShare() },
                 )
@@ -199,7 +200,7 @@ fun SettingsScreen(
             }
 
             SectionCard(title = "معلومات") {
-                KeyValueRow("الإصدار", "1.2.0")
+                KeyValueRow("الإصدار", "1.2.1")
                 KeyValueRow("الهدف", "student.metmans.edu.eg", mono = true)
                 KeyValueRow("التخزين", "AES-GCM + Android Keystore", mono = true)
                 Text(

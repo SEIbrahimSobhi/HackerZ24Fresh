@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.Close
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,8 +51,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.hackerz24.core.ExportMode
 import com.example.hackerz24.model.CapturedSession
 import com.example.hackerz24.ui.HackerZ24ViewModel
 import com.example.hackerz24.ui.sessions.SessionFilter
@@ -75,7 +81,7 @@ fun SessionsScreen(
     var importText by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
     var pendingSwitch by remember { mutableStateOf<CapturedSession?>(null) }
-    var pendingShare by remember { mutableStateOf<CapturedSession?>(null) }
+    var pendingExport by remember { mutableStateOf<ExportRequest?>(null) }
     var renameTarget by remember { mutableStateOf<CapturedSession?>(null) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(SessionFilter.ALL) }
@@ -100,7 +106,13 @@ fun SessionsScreen(
             IconButton(onClick = { importOpen = true }) {
                 Icon(Icons.Outlined.ContentCopy, contentDescription = "لصق JSON")
             }
-            IconButton(onClick = { vm.exportAllSessions() }) {
+            IconButton(onClick = {
+                if (state.sessions.isEmpty()) {
+                    vm.message("لا توجد جلسات للتصدير")
+                } else {
+                    pendingExport = ExportRequest(session = null, all = true, share = false)
+                }
+            }) {
                 Icon(Icons.Outlined.Download, contentDescription = "تصدير الكل")
             }
             IconButton(onClick = { confirmClear = true }) {
@@ -175,9 +187,21 @@ fun SessionsScreen(
                         onDetail = { onOpenDetail(session.id) },
                         onCopy = { vm.copySession(session) },
                         onShare = {
-                            if (state.warnBeforeShare) pendingShare = session else vm.shareSession(session)
+                            if (state.warnBeforeShare) {
+                                pendingExport = ExportRequest(session, all = false, share = true)
+                            } else {
+                                // Safe is the default even when the prompt is disabled.
+                                vm.exportSessions(
+                                    session = session,
+                                    all = false,
+                                    mode = ExportMode.SAFE,
+                                    share = true,
+                                )
+                            }
                         },
-                        onExport = { vm.exportSession(session) },
+                        onExport = {
+                            pendingExport = ExportRequest(session, all = false, share = false)
+                        },
                         onRename = { renameTarget = session },
                         onDelete = { vm.deleteSession(session.id) }
                     )
@@ -260,26 +284,21 @@ fun SessionsScreen(
         )
     }
 
-    pendingShare?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingShare = null },
-            title = { Text("مشاركة ملف الجلسة؟") },
-            text = {
-                Text(
-                    "الملف يحتوي على mdk والكوكيز وبيانات الدخول الخاصة بك. " +
-                        "شاركه فقط مع جهازك أنت أو مع شخص تثق به تمامًا. " +
-                        "إغلاق VPN بعد الالتقاط لا يلغي صلاحية هذه البيانات."
+    pendingExport?.let { request ->
+        ExportDialog(
+            request = request,
+            sessionCount = if (request.all) state.sessions.size else 1,
+            onDismiss = { pendingExport = null },
+            onConfirm = { mode, password ->
+                vm.exportSessions(
+                    session = request.session,
+                    all = request.all,
+                    mode = mode,
+                    password = password,
+                    share = request.share,
                 )
+                pendingExport = null
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.shareSession(target)
-                    pendingShare = null
-                }) { Text("مشاركة") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingShare = null }) { Text("إلغاء") }
-            }
         )
     }
 
@@ -316,6 +335,169 @@ fun SessionsScreen(
                 TextButton(onClick = { renameTarget = null }) { Text("إلغاء") }
             },
         )
+    }
+}
+
+/** One pending export/share action from the list. */
+private data class ExportRequest(
+    val session: CapturedSession?,
+    val all: Boolean,
+    val share: Boolean,
+)
+
+@Composable
+private fun ExportDialog(
+    request: ExportRequest,
+    sessionCount: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (ExportMode, String) -> Unit,
+) {
+    var mode by remember { mutableStateOf(ExportMode.SAFE) }
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var acknowledged by remember { mutableStateOf(false) }
+
+    val passwordOk = password.length >= 8 && password == confirmation
+    val canConfirm = when (mode) {
+        ExportMode.SAFE -> true
+        ExportMode.FULL -> acknowledged
+        ExportMode.ENCRYPTED -> passwordOk
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (request.share) "مشاركة آمنة" else "تصدير آمن") },
+        text = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    if (request.all) "سيتم تصدير $sessionCount جلسة." else "جلسة واحدة.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ExportOption(
+                    selected = mode == ExportMode.SAFE,
+                    title = "نسخة آمنة (موصى به)",
+                    body = "بدون كلمة المرور أو قيم الكوكيز أو رقم الهوية (يبقى mdk ظاهرًا كمعرّف). " +
+                        "مناسبة للمعاينة والمشاركة، لكنها لا تستعيد الجلسة عند الاستيراد.",
+                    onSelect = { mode = ExportMode.SAFE },
+                )
+                ExportOption(
+                    selected = mode == ExportMode.FULL,
+                    title = "نسخة كاملة مع الأسرار",
+                    body = "تحتوي الكوكيز وكلمة المرور ورقم الهوية. " +
+                        "لا تشاركها إلا مع جهازك أو شخص تثق به تمامًا.",
+                    onSelect = { mode = ExportMode.FULL },
+                )
+                if (mode == ExportMode.FULL) {
+                    Callout(
+                        "الملف الكامل يسمح بالدخول إلى حسابك. احفظه في مكان آمن واحذفه بعد الاستخدام.",
+                        color = MaterialTheme.colorScheme.error,
+                        title = "تحذير",
+                    )
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { acknowledged = !acknowledged },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = acknowledged,
+                            onCheckedChange = { acknowledged = it },
+                        )
+                        Text(
+                            "أفهم أن الملف يحتوي أسرارًا وأتحمل مسؤولية حفظه.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                ExportOption(
+                    selected = mode == ExportMode.ENCRYPTED,
+                    title = "تشفير بكلمة مرور",
+                    body = "محتوى كامل لكنه غير قابل للقراءة دون كلمة المرور " +
+                        "(AES-256-GCM + PBKDF2). استخدم كلمة مرور طويلة وفريدة.",
+                    onSelect = { mode = ExportMode.ENCRYPTED },
+                )
+                if (mode == ExportMode.ENCRYPTED) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        singleLine = true,
+                        label = { Text("كلمة المرور (8 أحرف على الأقل)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = confirmation,
+                        onValueChange = { confirmation = it },
+                        singleLine = true,
+                        label = { Text("تأكيد كلمة المرور") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (confirmation.isNotEmpty() && password != confirmation) {
+                        Text(
+                            "كلمتا المرور غير متطابقتين.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (password.isNotEmpty() && password.length < 8) {
+                        Text(
+                            "كلمة المرور قصيرة: 8 أحرف على الأقل.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = canConfirm,
+                onClick = {
+                    onConfirm(mode, if (mode == ExportMode.ENCRYPTED) password else "")
+                },
+            ) {
+                Text(if (request.share) "مشاركة" else "حفظ")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        },
+    )
+}
+
+@Composable
+private fun ExportOption(
+    selected: Boolean,
+    title: String,
+    body: String,
+    onSelect: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onSelect)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

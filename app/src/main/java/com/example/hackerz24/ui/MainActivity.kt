@@ -47,6 +47,7 @@ import com.example.hackerz24.ui.components.ApplyReportDialog
 import com.example.hackerz24.ui.components.CaptureBadge
 import com.example.hackerz24.ui.components.DrawerContent
 import com.example.hackerz24.ui.components.EmptyState
+import com.example.hackerz24.ui.components.EncryptedImportDialog
 import com.example.hackerz24.ui.components.HzScaffold
 import com.example.hackerz24.ui.screens.AboutScreen
 import com.example.hackerz24.ui.screens.CertificateScreen
@@ -416,6 +417,15 @@ fun AppRoot(vm: HackerZ24ViewModel) {
                         vm.navigate(Screen.Browser)
                     },
                     onDismiss = { vm.dismissApplyReport() },
+                )
+            }
+
+            // Encrypted exports need their password before ImportParser can run.
+            state.pendingEncryptedImport?.let { pending ->
+                EncryptedImportDialog(
+                    displayName = pending.displayName,
+                    onConfirm = { password -> vm.confirmEncryptedImport(password) },
+                    onDismiss = { vm.dismissEncryptedImport() },
                 )
             }
         }

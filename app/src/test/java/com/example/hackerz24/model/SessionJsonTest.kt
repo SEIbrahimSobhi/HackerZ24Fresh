@@ -118,13 +118,14 @@ class SessionJsonTest {
         val text = SessionJson.shareText(session(), includeSecrets = false)
         val json = JSONObject(text)
 
-        assertEquals("***", json.getString("password"))
-        assertEquals("12***78", json.getString("num_id"))
+        assertTrue(json.getBoolean("masked"))
+        assertEquals("", json.getString("password"))
+        assertEquals("", json.getString("num_id"))
         assertFalse(text.contains("secret-pw"))
         assertFalse(text.contains("dev-123"))
         assertFalse(text.contains("sess-1"))
-        assertEquals("***", json.getJSONArray("cookies").getJSONObject(0).getString("value"))
-        assertEquals("***", json.getJSONObject("fields").getString("token"))
+        assertEquals("", json.getJSONArray("cookies").getJSONObject(0).getString("value"))
+        assertFalse(json.getJSONObject("fields").has("token"))
         assertEquals("mobile", json.getJSONObject("fields").getString("device_type"))
     }
 
@@ -138,5 +139,72 @@ class SessionJsonTest {
         assertTrue(text.contains("sess-1"))
         assertFalse(text.contains("\"device_id\""))
         assertFalse(text.contains("dev-123"))
+    }
+
+    @Test
+    fun `safe export masks every secret and is marked`() {
+        val text = SessionJson.encodeSafe(listOf(session()))
+        val json = org.json.JSONArray(text).getJSONObject(0)
+
+        assertTrue(json.getBoolean("masked"))
+        assertEquals("", json.getString("password"))
+        assertEquals("", json.getString("num_id"))
+        assertEquals("", json.getJSONArray("cookies").getJSONObject(0).getString("value"))
+        assertFalse(json.getJSONObject("fields").has("token"))
+        assertFalse(json.getJSONObject("fields").has("device_id"))
+        assertFalse(text.contains("secret-pw"))
+        assertFalse(text.contains("sess-1"))
+        assertFalse(text.contains("12345678"))
+        assertFalse(text.contains("dev-123"))
+        assertTrue(SessionJson.isMasked(text))
+    }
+
+    @Test
+    fun `full export is not mistaken for a safe file`() {
+        val full = SessionJson.encodeForShare(listOf(session()))
+        assertFalse(SessionJson.isMasked(full))
+        assertTrue(full.contains("secret-pw"))
+        assertFalse(full.contains("\"device_id\""))
+    }
+
+    @Test
+    fun `safe export strips url query and unknown fields`() {
+        val risky = session().copy(
+            url = "https://student.metmans.edu.eg/login?token=abc123#frag",
+            fields = linkedMapOf(
+                "auth_code" to "zzz",
+                "device_type" to "mobile",
+                "device_id" to "dev-123",
+            ),
+        )
+        val text = SessionJson.encodeSafe(listOf(risky))
+
+        assertFalse(text.contains("token=abc123"))
+        assertFalse(text.contains("auth_code"))
+        assertFalse(text.contains("dev-123"))
+        assertTrue(text.contains("\"device_type\""))
+        assertEquals(
+            "https://student.metmans.edu.eg/login",
+            org.json.JSONArray(text).getJSONObject(0).getString("url"),
+        )
+    }
+
+    @Test
+    fun `masked detection also works for a single object`() {
+        val single = SessionJson.shareText(session(), includeSecrets = false)
+        assertTrue(SessionJson.isMasked(single))
+        assertFalse(SessionJson.isMasked("""{"device_key":"k"}"""))
+    }
+
+    @Test
+    fun `single object with nested cookies decodes correctly`() {
+        val single = JSONObject()
+            .put("device_key", "k1")
+            .put("cookies", org.json.JSONArray().put(JSONObject().put("name", "a").put("value", "b")))
+        val decoded = SessionJson.decode(single.toString()).single()
+
+        assertEquals("k1", decoded.deviceKey)
+        assertEquals(1, decoded.cookies.size)
+        assertEquals("b", decoded.cookies.single().value)
     }
 }

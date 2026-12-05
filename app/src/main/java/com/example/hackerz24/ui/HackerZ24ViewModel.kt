@@ -17,6 +17,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.hackerz24.capture.CaptureParser
 import com.example.hackerz24.core.AppIntegrity
 import com.example.hackerz24.core.CaptureState
+import com.example.hackerz24.core.ExportCrypto
+import com.example.hackerz24.core.ExportMode
 import com.example.hackerz24.core.FileExporter
 import com.example.hackerz24.core.ImportParser
 import com.example.hackerz24.core.LogBus
@@ -52,6 +54,12 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         val der: ByteArray
     )
 
+    /** An encrypted export waiting for its password before it can be imported. */
+    data class PendingEncryptedImport(
+        val text: String,
+        val displayName: String,
+    )
+
     data class Ui(
         val sessions: List<CapturedSession> = emptyList(),
         val chromeSkin: Boolean = false,
@@ -79,6 +87,8 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         val showAdvanced: Boolean = false,
         val confirmSessionSwitch: Boolean = true,
         val warnBeforeShare: Boolean = true,
+        /** Set when an encrypted export was opened and needs its password. */
+        val pendingEncryptedImport: PendingEncryptedImport? = null,
         val activeSessionId: String? = null,
         // Animated confirmation of an automatic capture
         val capturePulse: Long = 0L,
@@ -546,6 +556,47 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importSessions(text: String, displayName: String = "") {
+        if (text.isBlank()) {
+            message("الملف فارغ")
+            return
+        }
+        if (ExportCrypto.isEncrypted(text)) {
+            _state.update {
+                it.copy(pendingEncryptedImport = PendingEncryptedImport(text, displayName))
+            }
+            return
+        }
+        if (SessionJson.isMasked(text)) {
+            message(
+                "هذا ملف تصدير آمن بدون أسرار؛ لا يمكن استعادة الجلسة منه. " +
+                    "استخدم تصديرًا كاملًا أو مشفّرًا."
+            )
+            return
+        }
+        importPlainText(text, displayName)
+    }
+
+    /** Called by the password dialog after the user types the export password. */
+    fun confirmEncryptedImport(password: String) {
+        val pending = _state.value.pendingEncryptedImport ?: return
+        viewModelScope.launch {
+            val plain = withContext(Dispatchers.Default) {
+                ExportCrypto.decrypt(pending.text, password.toCharArray())
+            }
+            if (plain == null) {
+                message("كلمة المرور غير صحيحة أو الملف تالف")
+                return@launch
+            }
+            _state.update { it.copy(pendingEncryptedImport = null) }
+            importPlainText(plain, pending.displayName)
+        }
+    }
+
+    fun dismissEncryptedImport() {
+        _state.update { it.copy(pendingEncryptedImport = null) }
+    }
+
+    private fun importPlainText(text: String, displayName: String) {
         viewModelScope.launch {
             val parsed = withContext(Dispatchers.IO) { ImportParser.parse(text, displayName) }
             if (parsed.isEmpty()) {
@@ -590,36 +641,73 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         copyText(ca.pem, "تم نسخ الشهادة بصيغة PEM")
     }
 
-    fun exportAllSessions() {
-        val sessions = _state.value.sessions
+    /**
+     * Exports or shares saved sessions. SAFE is the default at every call site;
+     * FULL requires the UI acknowledgement, ENCRYPTED requires a password.
+     */
+    fun exportSessions(
+        session: CapturedSession?,
+        all: Boolean,
+        mode: ExportMode,
+        password: String = "",
+        share: Boolean = false,
+    ) {
+        val sessions = if (all) _state.value.sessions else listOfNotNull(session)
         if (sessions.isEmpty()) return message("لا توجد جلسات للتصدير")
-        val name = "HackerZ24-sessions-${stamp()}.json"
-        val bytes = SessionJson.encodeForShare(sessions).toByteArray(Charsets.UTF_8)
-        val location = FileExporter.save(getApplication(), name, "application/json", bytes)
-        message(if (location != null) "تم تصدير ${sessions.size} جلسة إلى $location" else "تعذر التصدير")
+        if (mode == ExportMode.ENCRYPTED && password.length < ExportCrypto.MIN_PASSWORD_LENGTH) {
+            return message("كلمة المرور يجب أن تكون ${ExportCrypto.MIN_PASSWORD_LENGTH} أحرف على الأقل")
+        }
+        viewModelScope.launch {
+            val built = withContext(Dispatchers.Default) {
+                runCatching {
+                    val plain = when (mode) {
+                        ExportMode.SAFE -> SessionJson.encodeSafe(sessions)
+                        ExportMode.FULL, ExportMode.ENCRYPTED ->
+                            SessionJson.encodeForShare(sessions)
+                    }
+                    if (mode == ExportMode.ENCRYPTED) {
+                        ExportCrypto.encrypt(plain, password.toCharArray())
+                    } else {
+                        plain
+                    }
+                }
+            }
+            if (built.isFailure) {
+                message("تعذر تجهيز الملف: ${built.exceptionOrNull()?.message}")
+                return@launch
+            }
+            val payload = built.getOrThrow()
+            val suffix = when (mode) {
+                ExportMode.SAFE -> "safe"
+                ExportMode.FULL -> "full"
+                ExportMode.ENCRYPTED -> "encrypted"
+            }
+            val scope = if (all) "sessions" else "session"
+            val name = "HackerZ24-$scope-$suffix-${stamp()}.json"
+            val bytes = payload.toByteArray(Charsets.UTF_8)
+            if (share) {
+                FileExporter.share(getApplication(), name, "application/json", bytes)
+                message("تم فتح مشاركة ${modeLabel(mode)}")
+            } else {
+                val location = FileExporter.save(getApplication(), name, "application/json", bytes)
+                message(
+                    if (location != null) "تم حفظ ${modeLabel(mode)} في $location"
+                    else "تعذر الحفظ"
+                )
+            }
+        }
     }
 
-    fun exportSession(session: CapturedSession) {
-        val name = "HackerZ24-session-${stamp()}.json"
-        val bytes = SessionJson.shareText(session, includeSecrets = true)
-            .toByteArray(Charsets.UTF_8)
-        val location = FileExporter.save(getApplication(), name, "application/json", bytes)
-        message(if (location != null) "تم حفظ الجلسة في $location" else "تعذر الحفظ")
-    }
-
-    fun shareSession(session: CapturedSession) {
-        FileExporter.share(
-            getApplication(),
-            "HackerZ24-session-${stamp()}.json",
-            "application/json",
-            SessionJson.shareText(session, includeSecrets = true).toByteArray(Charsets.UTF_8)
-        )
+    private fun modeLabel(mode: ExportMode): String = when (mode) {
+        ExportMode.SAFE -> "نسخة آمنة بدون أسرار"
+        ExportMode.FULL -> "نسخة كاملة مع الأسرار"
+        ExportMode.ENCRYPTED -> "نسخة مشفّرة بكلمة مرور"
     }
 
     fun copySession(session: CapturedSession) {
         copyText(
-            SessionJson.shareText(session, includeSecrets = true),
-            "تم نسخ بيانات الجلسة"
+            SessionJson.shareText(session, includeSecrets = false),
+            "تم نسخ نسخة آمنة بدون أسرار"
         )
     }
 

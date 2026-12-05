@@ -86,13 +86,36 @@ object SessionJson {
     fun encodeForShare(list: List<CapturedSession>): String =
         JSONArray().also { arr -> list.forEach { arr.put(toJson(it, includeAdvanced = false)) } }.toString()
 
+    /**
+     * Safe export: metadata only. Passwords, cookie values, national IDs and
+     * sensitive fields are removed, and every object is marked "masked": true
+     * so the importer can refuse it instead of overwriting a real session.
+     */
+    fun encodeSafe(list: List<CapturedSession>): String =
+        JSONArray().also { arr ->
+            list.forEach { arr.put(maskedJson(it)) }
+        }.toString(2)
+
+    /** True when the text is a safe (secret-free) export produced by [encodeSafe]. */
+    fun isMasked(text: String): Boolean {
+        val json = jsonSlice(text)
+        if (json.isEmpty()) return false
+        return runCatching {
+            if (json.startsWith("[")) {
+                val arr = JSONArray(json)
+                (0 until arr.length()).any {
+                    arr.optJSONObject(it)?.optBoolean("masked", false) == true
+                }
+            } else {
+                JSONObject(json).optBoolean("masked", false)
+            }
+        }.getOrDefault(false)
+    }
+
     /** Accepts an array, a single object, or a full share text containing an array. */
     fun decode(text: String): List<CapturedSession> {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        val start = trimmed.indexOf('[')
-        val end = trimmed.lastIndexOf(']')
-        val json = if (start >= 0 && end > start) trimmed.substring(start, end + 1) else trimmed
+        val json = jsonSlice(text)
+        if (json.isEmpty()) return emptyList()
         return runCatching {
             if (json.startsWith("[")) {
                 val arr = JSONArray(json)
@@ -105,33 +128,76 @@ object SessionJson {
         }.getOrDefault(emptyList())
     }
 
-    fun shareText(s: CapturedSession, includeSecrets: Boolean): String {
+    fun shareText(s: CapturedSession, includeSecrets: Boolean): String =
+        if (includeSecrets) toJson(s, includeAdvanced = false).toString(2)
+        else maskedJson(s).toString(2)
+
+    /**
+     * Secret-free copy of a session, used by clipboard sharing and safe export.
+     * Cookie names/domains are kept for readability; values are emptied.
+     */
+    private fun maskedJson(s: CapturedSession): JSONObject {
         val safe = toJson(s, includeAdvanced = false)
-        if (!includeSecrets) {
-            safe.put("password", "***")
-            safe.put("num_id", mask(s.numId))
-            safe.put("cookies", JSONArray().also { arr ->
-                s.cookies.forEach { c ->
-                    arr.put(JSONObject().apply {
-                        put("name", c.name)
-                        put("value", "***")
-                        put("domain", c.domain)
-                        put("path", c.path)
-                    })
-                }
-            })
-            safe.put("fields", JSONObject().also { obj ->
-                s.fields.forEach { (k, v) ->
-                    // device_id is unstable and must never reappear in a
-                    // shared/exported payload, even in the masked branch.
-                    if (isUnstableId(k)) return@forEach
-                    val sensitive = listOf("pass", "pwd", "num", "token", "secret", "cookie")
-                        .any { k.contains(it, ignoreCase = true) }
-                    obj.put(k, if (sensitive) "***" else v)
-                }
-            })
+        safe.put("masked", true)
+        safe.put("password", "")
+        safe.put("num_id", "")
+        // Query strings often carry one-time tokens; keep only the path.
+        safe.put("url", s.url.substringBefore('?').substringBefore('#'))
+        safe.put("cookies", JSONArray().also { arr ->
+            s.cookies.forEach { c ->
+                arr.put(JSONObject().apply {
+                    put("name", c.name)
+                    put("value", "")
+                    put("domain", c.domain)
+                    put("path", c.path)
+                })
+            }
+        })
+        safe.put("fields", JSONObject().also { obj ->
+            s.fields.forEach { (k, v) ->
+                // device_id is unstable and must never reappear in a
+                // shared/exported payload, even in the masked branch.
+                if (isUnstableId(k)) return@forEach
+                // Allowlist known metadata instead of guessing which field is
+                // sensitive: an unknown key could be a token or an auth code.
+                if (k.lowercase() !in SAFE_FIELD_KEYS) return@forEach
+                obj.put(k, v)
+            }
+        })
+        return safe
+    }
+
+    /**
+     * Finds the JSON payload inside plain text without being confused by
+     * nested arrays/objects (a single session object contains a cookies array).
+     */
+    private fun jsonSlice(text: String): String {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+            val valid = runCatching {
+                if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONObject(trimmed)
+            }.isSuccess
+            if (valid) return trimmed
         }
-        return safe.toString(2)
+        val arrayStart = trimmed.indexOf('[')
+        val arrayEnd = trimmed.lastIndexOf(']')
+        val objectStart = trimmed.indexOf('{')
+        val objectEnd = trimmed.lastIndexOf('}')
+        val objectFirst = objectStart >= 0 && (arrayStart < 0 || objectStart < arrayStart)
+        if (objectFirst && objectEnd > objectStart) {
+            val candidate = trimmed.substring(objectStart, objectEnd + 1)
+            if (runCatching { JSONObject(candidate) }.isSuccess) return candidate
+        }
+        if (arrayStart >= 0 && arrayEnd > arrayStart) {
+            val candidate = trimmed.substring(arrayStart, arrayEnd + 1)
+            if (runCatching { JSONArray(candidate) }.isSuccess) return candidate
+        }
+        if (!objectFirst && objectStart >= 0 && objectEnd > objectStart) {
+            val candidate = trimmed.substring(objectStart, objectEnd + 1)
+            if (runCatching { JSONObject(candidate) }.isSuccess) return candidate
+        }
+        return trimmed
     }
 
     /** Unstable portal identifiers that are not part of a shared session. */
@@ -142,9 +208,14 @@ object SessionJson {
             key.equals("ls_device_id", true) ||
             key.equals("ss_device_id", true)
 
-    private fun mask(v: String): String = when {
-        v.isBlank() -> ""
-        v.length <= 4 -> "***"
-        else -> v.take(2) + "***" + v.takeLast(2)
-    }
+    /** Non-secret metadata that is safe to keep in a masked export. */
+    private val SAFE_FIELD_KEYS = setOf(
+        "device_key",
+        "mdk",
+        "met_device_key",
+        "device_type",
+        "os_version",
+        "imported_from",
+        "source",
+    )
 }
