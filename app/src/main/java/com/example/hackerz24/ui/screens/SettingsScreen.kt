@@ -246,7 +246,7 @@ fun SettingsScreen(
             }
 
             SectionCard(title = "معلومات") {
-                KeyValueRow("الإصدار", "1.2.3")
+                KeyValueRow("الإصدار", "1.2.4")
                 KeyValueRow("الهدف", "student.metmans.edu.eg", mono = true)
                 KeyValueRow("التخزين", "AES-GCM + Android Keystore", mono = true)
                 Text(

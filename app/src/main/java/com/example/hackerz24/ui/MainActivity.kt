@@ -53,6 +53,7 @@ import com.example.hackerz24.ui.components.HzScaffold
 import com.example.hackerz24.ui.components.LockScreen
 import com.example.hackerz24.ui.screens.AboutScreen
 import com.example.hackerz24.ui.screens.CertificateScreen
+import com.example.hackerz24.ui.screens.ColorOsGuideScreen
 import com.example.hackerz24.ui.screens.GuideScreen
 import com.example.hackerz24.ui.screens.LogsScreen
 import com.example.hackerz24.ui.screens.RawSessionScreen
@@ -436,6 +437,8 @@ fun AppRoot(vm: HackerZ24ViewModel) {
                         )
 
                         Screen.Guide -> GuideScreen(vm = vm, onMenu = openDrawer)
+
+                        Screen.ColorOsGuide -> ColorOsGuideScreen(vm = vm, onMenu = openDrawer)
 
                         Screen.Settings -> SettingsScreen(
                             vm = vm,

@@ -28,6 +28,12 @@ fun GuideScreen(
                 title = "قبل أن تبدأ",
                 color = MaterialTheme.colorScheme.secondary
             )
+            Callout(
+                "لجهاز Oppo تحديدًا: افتح «دليل Oppo / ColorOS» من القائمة الجانبية. فيه مسارات " +
+                    "ColorOS 12/13/14 للشهادة، ومنع قتل VPN، وأزرار تفتح إعدادات النظام مباشرة.",
+                title = "دليل مخصص",
+                color = MaterialTheme.colorScheme.tertiary
+            )
 
             SectionCard(title = "1. التشغيل الأول") {
                 Text(

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
 import android.os.SystemClock
 import android.app.KeyguardManager
 import android.webkit.CookieManager
@@ -417,6 +418,37 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         if (seconds !in AppLockPolicy.TIMEOUT_OPTIONS) return
         prefs.lockTimeoutSeconds = seconds
         _state.update { it.copy(lockTimeoutSeconds = seconds) }
+    }
+
+    // ---- System settings shortcuts (used by the ColorOS guide) ------------
+
+    private fun openSystem(
+        action: String,
+        data: Uri? = null,
+        configure: Intent.() -> Unit = {},
+    ) {
+        runCatching {
+            val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (data != null) intent.data = data
+            intent.configure()
+            getApplication<Application>().startActivity(intent)
+        }.onFailure { message("تعذر فتح إعدادات النظام: ${it.message}") }
+    }
+
+    fun openAppInfo() = openSystem(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.parse("package:${getApplication<Application>().packageName}"),
+    )
+
+    fun openBatterySettings() =
+        openSystem(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+
+    fun openVpnSettings() = openSystem(Settings.ACTION_VPN_SETTINGS)
+
+    fun openNotificationSettings() = openSystem(
+        Settings.ACTION_APP_NOTIFICATION_SETTINGS,
+    ) {
+        putExtra(Settings.EXTRA_APP_PACKAGE, getApplication<Application>().packageName)
     }
 
     /** Drawer destinations reset the stack; detail pages push onto it. */
