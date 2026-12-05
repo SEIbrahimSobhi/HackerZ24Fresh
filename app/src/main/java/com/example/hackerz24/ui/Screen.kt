@@ -9,8 +9,6 @@ enum class Screen(val title: String) {
     RawSession("البيانات الخام"),
     Vpn("VPN والالتقاط"),
     Certificate("الشهادة"),
-    Guide("الدليل"),
-    ColorOsGuide("دليل Oppo / ColorOS"),
     Logs("السجل"),
     Settings("الإعدادات"),
     About("حول التطبيق")

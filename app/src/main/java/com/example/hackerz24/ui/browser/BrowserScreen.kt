@@ -1,10 +1,10 @@
 package com.example.hackerz24.ui.browser
 
 import android.content.Intent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,8 +26,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -36,7 +34,6 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
@@ -133,7 +130,6 @@ fun BrowserScreen(
                     tabGrid = true
                 },
                 onQuick = { quickSheet = true },
-                captureNow = captureNow,
             )
         } else {
             PlainTopBar(
@@ -184,34 +180,6 @@ fun BrowserScreen(
                     },
                 )
             }
-        }
-
-        if (state.chromeSkin && state.bottomOmnibox) {
-            ChromeBottomOmnibox(
-                controller = controller,
-                onAddress = {
-                    address = controller.url
-                    addressDialog = true
-                },
-                onTabs = {
-                    controller.captureThumbnail()
-                    tabGrid = true
-                },
-                onHome = { controller.home() },
-                onVpn = { vm.navigate(AppScreen.Vpn) },
-                vpnActive = state.running,
-            )
-        } else {
-            BrowserBottomBar(
-                controller = controller,
-                vpnActive = state.running,
-                onHome = { controller.home() },
-                onCapture = {
-                    vm.message("تم تشغيل الالتقاط اليدوي للصفحة")
-                    captureNow()
-                },
-                onVpn = { vm.navigate(AppScreen.Vpn) },
-            )
         }
     }
 
@@ -312,6 +280,10 @@ private fun PlainTopBar(
 
 /** Chrome-style omnibox: lock, pill, mic, tab counter, menu; collapses on scroll. */
 @OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Chrome-style toolbar: Home + drawer, a 24dp stadium omnibox, new tab, the
+ * outlined tab counter and the overflow menu. Colors come from ChromeDark.
+ */
 @Composable
 private fun ChromeOmnibox(
     controller: BrowserController,
@@ -319,26 +291,24 @@ private fun ChromeOmnibox(
     onAddress: () -> Unit,
     onTabs: () -> Unit,
     onQuick: () -> Unit,
-    captureNow: () -> Unit,
 ) {
     val compact = controller.scrollY > 120f
-    val barHeight by animateDpAsState(targetValue = if (compact) 46.dp else 56.dp, label = "omnibox")
+    val barHeight by animateDpAsState(if (compact) 48.dp else 56.dp, label = "omnibox")
     Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
         Column(Modifier.statusBarsPadding()) {
             Row(
-                modifier = Modifier.fillMaxWidth().height(barHeight).padding(horizontal = 4.dp),
+                modifier = Modifier.fillMaxWidth().height(barHeight).padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onMenu) {
-                    Icon(Icons.Outlined.Menu, contentDescription = "القائمة")
-                }
+                ChromeToolbarIcon(Icons.Outlined.Home, "الرئيسية") { controller.home() }
+                ChromeToolbarIcon(Icons.Outlined.Menu, "القائمة") { onMenu() }
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.weight(1f).height(42.dp).clickable(onClick = onAddress),
+                    modifier = Modifier.weight(1f).height(40.dp).clickable(onClick = onAddress),
                 ) {
                     Row(
-                        Modifier.fillMaxSize().padding(start = 13.dp, end = 6.dp),
+                        Modifier.fillMaxSize().padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val secure = controller.url.startsWith("https://")
@@ -347,56 +317,56 @@ private fun ChromeOmnibox(
                             contentDescription = null,
                             tint = if (secure) MaterialTheme.colorScheme.onSurfaceVariant
                             else MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(15.dp),
+                            modifier = Modifier.size(14.dp),
                         )
                         Spacer(Modifier.width(7.dp))
                         Text(
                             text = controller.url.removePrefix("https://").removePrefix("http://")
                                 .ifBlank { "ابحث أو أدخل عنوانًا" },
                             style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        AnimatedVisibility(visible = !compact) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = captureNow, modifier = Modifier.size(32.dp)) {
-                                    Icon(
-                                        Icons.Outlined.CameraAlt,
-                                        contentDescription = "التقاط",
-                                        Modifier.size(17.dp),
-                                    )
-                                }
-                                IconButton(onClick = { controller.reload() }, modifier = Modifier.size(32.dp)) {
-                                    Icon(
-                                        Icons.Outlined.Refresh,
-                                        contentDescription = "تحديث",
-                                        Modifier.size(17.dp),
-                                    )
-                                }
-                                IconButton(onClick = onAddress, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Outlined.Mic, contentDescription = "بحث صوتي", Modifier.size(17.dp))
-                                }
-                            }
-                        }
                     }
                 }
-                Spacer(Modifier.width(2.dp))
+                ChromeToolbarIcon(Icons.Outlined.Add, "تبويب جديد") { controller.newTab() }
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.clickable(onClick = onTabs),
+                    color = Color.Transparent,
+                    modifier = Modifier.padding(horizontal = 2.dp).clickable(onClick = onTabs),
                 ) {
-                    Box(Modifier.size(34.dp, 34.dp), contentAlignment = Alignment.Center) {
-                        Text("1", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Box(
+                        Modifier.size(26.dp).border(
+                            1.5.dp,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                            RoundedCornerShape(7.dp),
+                        ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "1",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
-                IconButton(onClick = onQuick) {
-                    Icon(Icons.Outlined.MoreVert, contentDescription = "المزيد")
-                }
+                ChromeToolbarIcon(Icons.Outlined.MoreVert, "المزيد") { onQuick() }
             }
             LoadingLine(controller)
         }
+    }
+}
+
+@Composable
+private fun ChromeToolbarIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) {
+        Icon(icon, contentDescription = description, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -543,6 +513,9 @@ private fun QuickActionsSheet(
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             QuickAction("تبويب جديد", Icons.Outlined.Add) { controller.newTab(); onDismiss() }
             QuickAction("الصفحة الرئيسية", Icons.Outlined.Home) { controller.home(); onDismiss() }
+            QuickAction("VPN والالتقاط", Icons.Outlined.Shield) {
+                vm.navigate(AppScreen.Vpn); onDismiss()
+            }
             QuickAction(
                 if (controller.desktopMode) "وضع الهاتف" else "وضع سطح المكتب",
                 Icons.Outlined.DarkMode,
@@ -587,107 +560,5 @@ private fun QuickAction(label: String, icon: androidx.compose.ui.graphics.vector
         Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(14.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge)
-    }
-}
-
-@Composable
-private fun ChromeBottomOmnibox(
-    controller: BrowserController,
-    onAddress: () -> Unit,
-    onTabs: () -> Unit,
-    onHome: () -> Unit,
-    onVpn: () -> Unit,
-    vpnActive: Boolean,
-) {
-    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
-        Column(Modifier.navigationBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { controller.goBack() }, enabled = controller.canGoBack) {
-                    Icon(Icons.Outlined.ArrowBack, contentDescription = "رجوع")
-                }
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.weight(1f).height(42.dp).clickable(onClick = onAddress),
-                ) {
-                    Row(
-                        Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Outlined.Lock, null, Modifier.size(14.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            controller.url.removePrefix("https://").removePrefix("http://"),
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-                IconButton(onClick = onTabs) {
-                    Icon(Icons.Outlined.GridView, contentDescription = "التبويبات")
-                }
-            }
-            Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-                IconButton(onClick = { controller.goBack() }, enabled = controller.canGoBack) {
-                    Icon(Icons.Outlined.ArrowBack, contentDescription = "رجوع")
-                }
-                IconButton(onClick = { controller.goForward() }, enabled = controller.canGoForward) {
-                    Icon(Icons.Outlined.ArrowForward, contentDescription = "تقدم")
-                }
-                IconButton(onClick = onHome) { Icon(Icons.Outlined.Home, contentDescription = "الرئيسية") }
-                IconButton(onClick = onVpn) {
-                    Icon(
-                        Icons.Outlined.Shield,
-                        contentDescription = "VPN",
-                        tint = if (vpnActive) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BrowserBottomBar(
-    controller: BrowserController,
-    vpnActive: Boolean,
-    onHome: () -> Unit,
-    onCapture: () -> Unit,
-    onVpn: () -> Unit,
-) {
-    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
-        Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = { controller.goBack() }, enabled = controller.canGoBack) {
-                Icon(Icons.Outlined.ArrowBack, contentDescription = "رجوع")
-            }
-            IconButton(onClick = { controller.goForward() }, enabled = controller.canGoForward) {
-                Icon(Icons.Outlined.ArrowForward, contentDescription = "تقدم")
-            }
-            IconButton(onClick = onHome) { Icon(Icons.Outlined.Home, contentDescription = "الرئيسية") }
-            IconButton(onClick = onCapture) { Icon(Icons.Outlined.CameraAlt, contentDescription = "التقاط") }
-            Box {
-                IconButton(onClick = onVpn) {
-                    Icon(
-                        Icons.Outlined.Shield,
-                        contentDescription = "VPN",
-                        tint = if (vpnActive) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (vpnActive) {
-                    Box(
-                        Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 10.dp)
-                            .size(7.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
-                    )
-                }
-            }
-        }
     }
 }

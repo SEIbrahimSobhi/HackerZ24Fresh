@@ -73,38 +73,11 @@ fun SettingsScreen(
                     }
                     Switch(checked = state.chromeSkin, onCheckedChange = { vm.toggleChromeSkin() })
                 }
-                Text("الوضع", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = state.themeMode == -1,
-                        onClick = { vm.setThemeMode(-1) },
-                        label = { Text("النظام") }
-                    )
-                    FilterChip(
-                        selected = state.themeMode == 0,
-                        onClick = { vm.setThemeMode(0) },
-                        label = { Text("فاتح") }
-                    )
-                    FilterChip(
-                        selected = state.themeMode == 1,
-                        onClick = { vm.setThemeMode(1) },
-                        label = { Text("داكن") }
-                    )
-                }
-                if (state.chromeSkin) {
-                    SwitchRow(
-                        title = "شريط العنوان في الأسفل",
-                        body = "يقوم شريط Chrome إلى الأسفل لسهولة الوصول على الهواتف الطويلة.",
-                        checked = state.bottomOmnibox,
-                        onToggle = { vm.toggleBottomOmnibox() },
-                    )
-                    SwitchRow(
-                        title = "ألوان Material You",
-                        body = "يستخدم ألوان النظام على Android 12 فأعلى بدل رمادي Chrome الثابت.",
-                        checked = state.dynamicColor,
-                        onToggle = { vm.toggleDynamicColor() },
-                    )
-                }
+                Text(
+                    "الواجهة داكنة دائمًا: إما مظهر Chrome أو مظهر Hacker Z24.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             SectionCard(title = "الخصوصية والأمان") {

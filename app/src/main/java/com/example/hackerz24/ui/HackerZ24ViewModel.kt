@@ -67,7 +67,7 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
     data class Ui(
         val sessions: List<CapturedSession> = emptyList(),
         val chromeSkin: Boolean = false,
-        val themeMode: Int = -1,
+        val onboardingSeen: Boolean = false,
         val cameraGranted: Boolean = false,
         val notificationsGranted: Boolean = true,
         val running: Boolean = false,
@@ -82,8 +82,6 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         val applyReport: ApplyReport? = null,
         val busy: Boolean = false,
         // Chrome skin extras
-        val bottomOmnibox: Boolean = true,
-        val dynamicColor: Boolean = true,
         val secureScreen: Boolean = false,
         val autoApplySession: Boolean = true,
         // New default-on behaviour features
@@ -121,10 +119,8 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(
         Ui(
             chromeSkin = prefs.chromeSkin,
-            themeMode = prefs.themeMode,
+            onboardingSeen = prefs.onboardingSeen,
             proxyPort = prefs.lastPort,
-            bottomOmnibox = prefs.bottomOmnibox,
-            dynamicColor = prefs.dynamicColor,
             secureScreen = prefs.secureScreen,
             autoApplySession = prefs.autoApplySession,
             autoStopVpn = prefs.autoStopVpn,
@@ -289,21 +285,10 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(chromeSkin = value) }
     }
 
-    fun setThemeMode(mode: Int) {
-        prefs.themeMode = mode
-        _state.update { it.copy(themeMode = mode) }
-    }
-
-    fun toggleBottomOmnibox() {
-        val value = !_state.value.bottomOmnibox
-        prefs.bottomOmnibox = value
-        _state.update { it.copy(bottomOmnibox = value) }
-    }
-
-    fun toggleDynamicColor() {
-        val value = !_state.value.dynamicColor
-        prefs.dynamicColor = value
-        _state.update { it.copy(dynamicColor = value) }
+    /** The one-time welcome/permission screen is dismissed for good. */
+    fun completeOnboarding() {
+        prefs.onboardingSeen = true
+        _state.update { it.copy(onboardingSeen = true) }
     }
 
     fun toggleSecureScreen() {

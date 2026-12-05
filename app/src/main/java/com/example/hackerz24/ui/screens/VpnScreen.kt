@@ -249,7 +249,6 @@ fun VpnScreen(
                         Spacer(Modifier.width(4.dp))
                         Text("إعدادات الأمان")
                     }
-                    TextButton(onClick = { vm.navigate(Screen.Guide) }) { Text("الدليل") }
                 }
             }
 
@@ -260,14 +259,6 @@ fun VpnScreen(
                         "توقف VPN بعد قفل الشاشة — استخدم إعدادات البطارية واسمح بالعمل في الخلفية.",
                     color = MaterialTheme.colorScheme.secondary
                 )
-                OutlinedButton(
-                    onClick = { vm.navigate(Screen.Guide) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Outlined.CheckCircle, null, Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("الدليل الكامل خطوة بخطوة")
-                }
             }
         }
     }

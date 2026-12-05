@@ -53,14 +53,13 @@ import com.example.hackerz24.ui.components.HzScaffold
 import com.example.hackerz24.ui.components.LockScreen
 import com.example.hackerz24.ui.screens.AboutScreen
 import com.example.hackerz24.ui.screens.CertificateScreen
-import com.example.hackerz24.ui.screens.ColorOsGuideScreen
-import com.example.hackerz24.ui.screens.GuideScreen
 import com.example.hackerz24.ui.screens.LogsScreen
 import com.example.hackerz24.ui.screens.RawSessionScreen
 import com.example.hackerz24.ui.screens.SessionDetailScreen
 import com.example.hackerz24.ui.screens.SessionsScreen
 import com.example.hackerz24.ui.screens.SettingsScreen
 import com.example.hackerz24.ui.screens.VpnScreen
+import com.example.hackerz24.ui.screens.WelcomeScreen
 import com.example.hackerz24.ui.theme.HackerZ24Theme
 import com.example.hackerz24.ui.theme.findActivity
 import com.example.hackerz24.vpn.CaManager
@@ -289,11 +288,20 @@ fun AppRoot(vm: HackerZ24ViewModel) {
         }
     }
 
-    HackerZ24Theme(
-        chromeSkin = state.chromeSkin,
-        themeMode = state.themeMode,
-        dynamicColorEnabled = state.dynamicColor,
-    ) {
+    HackerZ24Theme(chromeSkin = state.chromeSkin) {
+        // First install only: a warm welcome that also asks for the camera and
+        // notification permissions before the user reaches the browser.
+        if (!state.onboardingSeen && !state.locked) {
+            WelcomeScreen(
+                cameraGranted = state.cameraGranted,
+                notificationsGranted = state.notificationsGranted,
+                onRequestCamera = requestCamera,
+                onRequestNotifications = requestNotifications,
+                onContinue = { vm.completeOnboarding() },
+            )
+            return@HackerZ24Theme
+        }
+
         Box(Modifier.fillMaxSize()) {
             // While locked, the whole tree is disposed so no Dialog window can
             // float above the lock layer. The WebView is owned by the
@@ -301,6 +309,9 @@ fun AppRoot(vm: HackerZ24ViewModel) {
             if (!state.locked) {
             ModalNavigationDrawer(
                 drawerState = drawerState,
+                // The drawer opens from its toolbar icon only; edge swipes are
+                // disabled so horizontal browsing never opens it by accident.
+                gesturesEnabled = false,
                 drawerContent = {
                     ModalDrawerSheet(
                         drawerContainerColor = MaterialTheme.colorScheme.surface
@@ -436,10 +447,6 @@ fun AppRoot(vm: HackerZ24ViewModel) {
                             onInstallCa = installCa,
                         )
 
-                        Screen.Guide -> GuideScreen(vm = vm, onMenu = openDrawer)
-
-                        Screen.ColorOsGuide -> ColorOsGuideScreen(vm = vm, onMenu = openDrawer)
-
                         Screen.Settings -> SettingsScreen(
                             vm = vm,
                             state = state,
@@ -451,7 +458,7 @@ fun AppRoot(vm: HackerZ24ViewModel) {
 
                         Screen.Logs -> LogsScreen(vm = vm, onMenu = openDrawer)
 
-                        Screen.About -> AboutScreen(vm = vm, onMenu = openDrawer)
+                        Screen.About -> AboutScreen(onMenu = openDrawer)
                     }
                 }
             }

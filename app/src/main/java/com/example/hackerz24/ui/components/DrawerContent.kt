@@ -18,8 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
@@ -53,8 +51,6 @@ val drawerEntries = listOf(
     DrawerEntry(Screen.Sessions, Icons.Outlined.Devices, "كل ما تم التقاطه"),
     DrawerEntry(Screen.Vpn, Icons.Outlined.Shield, "VPN + وكيل محلي"),
     DrawerEntry(Screen.Certificate, Icons.Outlined.VerifiedUser, "الشهادة المحلية"),
-    DrawerEntry(Screen.Guide, Icons.Outlined.MenuBook, "خطوات الاستخدام"),
-    DrawerEntry(Screen.ColorOsGuide, Icons.Outlined.PhoneAndroid, "Oppo A78 / ColorOS"),
     DrawerEntry(Screen.Settings, Icons.Outlined.Settings),
     DrawerEntry(Screen.Logs, Icons.Outlined.Article),
     DrawerEntry(Screen.About, Icons.Outlined.Info)
