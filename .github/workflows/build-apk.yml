@@ -60,6 +60,31 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # Optional but strongly recommended: without these secrets every run
+      # creates a fresh debug key, so an update cannot be installed over the
+      # previous APK. With them, all builds share one stable signature.
+      - name: Prepare stable signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.HZ24_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.HZ24_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.HZ24_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.HZ24_KEY_ALIAS }}
+        run: |
+          set -e
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::HZ24_KEYSTORE_BASE64 is not set: this APK gets a new signature on every run and may not install over the previous build."
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/signing/hz24.jks"
+          {
+            echo "HZ24_KEYSTORE=$RUNNER_TEMP/signing/hz24.jks"
+            echo "HZ24_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "HZ24_KEY_PASSWORD=${KEY_PASSWORD:-$STORE_PASSWORD}"
+            echo "HZ24_KEY_ALIAS=${KEY_ALIAS:-hackerz24}"
+          } >> "$GITHUB_ENV"
+          echo "Using the repository's stable signing key."
+
       - name: Build debug APK and run unit tests
         run: ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
 

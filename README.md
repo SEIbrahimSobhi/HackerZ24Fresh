@@ -214,6 +214,32 @@ https://github.com/SEIbrahimSobhi/HackerZ24Fresh/releases/download/latest/app-de
 - لتشغيل البناء يدويًا: تبويب **Actions** ← **Build APK** ← **Run workflow**.
 - لتثبيت نهائي بدون تحذيرات متكررة، ابنِ نسخة release موقّعة كما في القسم التالي.
 
+#### توقيع ثابت لتحديثات لا تتعارض
+
+بدون مفتاح ثابت، كل تشغيل على GitHub Actions يولّد مفتاح debug جديدًا، فيرفض
+Android تثبيت التحديث برسالة «الحزمة تتعارض مع الحزمة الحالية». الحل: أنشئ
+keystore مرة واحدة واحفظه في أسرار المستودع.
+
+```bash
+keytool -genkeypair -v -keystore ~/hz24-ci.jks -alias hackerz24 \
+  -keyalg RSA -keysize 2048 -validity 10000 \
+  -storepass 'كلمة-مرور-قوية' -keypass 'كلمة-مرور-قوية'
+
+base64 -w0 ~/hz24-ci.jks > ~/hz24-ci.b64
+
+gh secret set HZ24_KEYSTORE_BASE64 < ~/hz24-ci.b64
+gh secret set HZ24_STORE_PASSWORD --body 'كلمة-مرور-قوية'
+gh secret set HZ24_KEY_PASSWORD --body 'كلمة-مرور-قوية'
+gh secret set HZ24_KEY_ALIAS --body 'hackerz24'
+```
+
+> `gh` يحتاج `gh auth login` مرة واحدة، أو أضف الأسرار من
+> **Settings ← Secrets and variables ← Actions** في صفحة المستودع.
+> لا ترفع ملف `.jks` نفسه إلى Git؛ الأسرار وحدها.
+
+بعد إضافة الأسرار شغّل **Build APK** من تبويب Actions. أول APK بالموقّع الجديد
+يحتاج **إزالة النسخة القديمة مرة أخيرة**، وبعدها تُثبَّت كل التحديثات فوق بعضها.
+
 ### بناء Release موقّع (موصى به للتثبيت النهائي)
 
 أنشئ keystore مرة واحدة على جهازك (**لا ترفعه إلى GitHub أبدًا**):

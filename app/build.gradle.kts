@@ -31,12 +31,22 @@ android {
                 ?: System.getenv("HZ24_STORE_PASSWORD").orEmpty()
             keyAlias = providers.gradleProperty("hz24KeyAlias").orNull
                 ?: System.getenv("HZ24_KEY_ALIAS").orEmpty().ifBlank { "hackerz24" }
+            val keyPass = providers.gradleProperty("hz24KeyPassword").orNull
+                ?: System.getenv("HZ24_KEY_PASSWORD")
+            if (!keyPass.isNullOrBlank()) keyPassword = keyPass
             storeType = "JKS"
         }
     }
 
     buildTypes {
-        getByName("debug") { isMinifyEnabled = false }
+        getByName("debug") {
+            isMinifyEnabled = false
+            // CI can supply one stable keystore so every cloud-built APK keeps
+            // the same signature; otherwise Android rejects the next update
+            // with INSTALL_FAILED_UPDATE_INCOMPATIBLE.
+            val stable = signingConfigs.getByName("release")
+            if (stable.storeFile != null) signingConfig = stable
+        }
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
