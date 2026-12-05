@@ -72,4 +72,18 @@ class AppPrefs(context: Context) {
     var warnBeforeShare: Boolean
         get() = sp.getBoolean("warn_before_share", true)
         set(value) = sp.edit().putBoolean("warn_before_share", value).apply()
+
+    /**
+     * Locks the app behind the device's own PIN/pattern/password (which also
+     * offers fingerprint). Enabled by default, but only effective when the
+     * device actually has a secure lock screen.
+     */
+    var appLock: Boolean
+        get() = sp.getBoolean("app_lock", true)
+        set(value) = sp.edit().putBoolean("app_lock", value).apply()
+
+    /** Grace period after leaving the app before the lock appears again. */
+    var lockTimeoutSeconds: Int
+        get() = sp.getInt("lock_timeout_seconds", 30)
+        set(value) = sp.edit().putInt("lock_timeout_seconds", value).apply()
 }

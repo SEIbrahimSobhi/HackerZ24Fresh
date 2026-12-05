@@ -3,6 +3,8 @@ package com.example.hackerz24.ui.screens
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.AlertDialog
@@ -32,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.hackerz24.core.AppLockPolicy
 import com.example.hackerz24.ui.HackerZ24ViewModel
 import com.example.hackerz24.ui.components.HzScaffold
 import com.example.hackerz24.ui.components.KeyValueRow
@@ -39,6 +43,7 @@ import com.example.hackerz24.ui.components.PageColumn
 import com.example.hackerz24.ui.components.Pill
 import com.example.hackerz24.ui.components.SectionCard
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     vm: HackerZ24ViewModel,
@@ -149,6 +154,46 @@ fun SettingsScreen(
                 }
             }
 
+            SectionCard(title = "قفل التطبيق") {
+                SwitchRow(
+                    title = "قفل عند الفتح وبعد الخمول",
+                    body = if (state.deviceSecure) {
+                        "يطلب بصمة الجهاز أو PIN/النمط قبل عرض الجلسات والقيم والتصدير. " +
+                            "تُستخدم شاشة قفل الجهاز نفسها، ولا يخزّن التطبيق أي PIN."
+                    } else {
+                        "غير متاح: لا يوجد PIN أو نمط أو بصمة على الجهاز. " +
+                            "اضبط قفل الشاشة من إعدادات Android ثم فعّل القفل هنا."
+                    },
+                    checked = state.appLock && state.deviceSecure,
+                    onToggle = { vm.toggleAppLock() },
+                )
+                if (state.appLock && state.deviceSecure) {
+                    Text("مدة السماح بعد الخروج قبل القفل", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppLockPolicy.TIMEOUT_OPTIONS.forEach { seconds ->
+                            FilterChip(
+                                selected = state.lockTimeoutSeconds == seconds,
+                                onClick = { vm.setLockTimeout(seconds) },
+                                label = { Text(AppLockPolicy.timeoutLabel(seconds)) },
+                            )
+                        }
+                    }
+                    Text(
+                        "«فوري» يقفل التطبيق فور انتقاله للخلفية. التبديل بين الشاشات لا يقفل.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = { vm.lockNow() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Outlined.Lock, null, Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("اقفل الآن")
+                    }
+                }
+            }
+
             SectionCard(title = "الأذونات") {
                 PermissionRow(
                     title = "الكاميرا",
@@ -200,7 +245,7 @@ fun SettingsScreen(
             }
 
             SectionCard(title = "معلومات") {
-                KeyValueRow("الإصدار", "1.2.1")
+                KeyValueRow("الإصدار", "1.2.2")
                 KeyValueRow("الهدف", "student.metmans.edu.eg", mono = true)
                 KeyValueRow("التخزين", "AES-GCM + Android Keystore", mono = true)
                 Text(

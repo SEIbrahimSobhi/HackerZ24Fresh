@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.SystemClock
+import android.app.KeyguardManager
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebViewDatabase
@@ -16,6 +18,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.hackerz24.capture.CaptureParser
 import com.example.hackerz24.core.AppIntegrity
+import com.example.hackerz24.core.AppLockPolicy
 import com.example.hackerz24.core.CaptureState
 import com.example.hackerz24.core.ExportCrypto
 import com.example.hackerz24.core.ExportMode
@@ -87,6 +90,11 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         val showAdvanced: Boolean = false,
         val confirmSessionSwitch: Boolean = true,
         val warnBeforeShare: Boolean = true,
+        /** App lock behind the device PIN/pattern/password (and fingerprint). */
+        val appLock: Boolean = true,
+        val lockTimeoutSeconds: Int = 30,
+        val deviceSecure: Boolean = false,
+        val locked: Boolean = false,
         /** Set when an encrypted export was opened and needs its password. */
         val pendingEncryptedImport: PendingEncryptedImport? = null,
         val activeSessionId: String? = null,
@@ -101,6 +109,8 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     private val prefs = AppPrefs(app)
+    private val keyguard = app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+    private val deviceSecureNow: Boolean get() = keyguard.isDeviceSecure
     private val repository = SessionRepository.get(app)
     private val vpn = CaptureVpnController(app)
     private val localCa by lazy {
@@ -120,6 +130,11 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
             showAdvanced = prefs.showAdvanced,
             confirmSessionSwitch = prefs.confirmSessionSwitch,
             warnBeforeShare = prefs.warnBeforeShare,
+            appLock = prefs.appLock,
+            lockTimeoutSeconds = prefs.lockTimeoutSeconds,
+            deviceSecure = deviceSecureNow,
+            // First launch of a fresh process starts locked when possible.
+            locked = prefs.appLock && deviceSecureNow,
         )
     )
 
@@ -128,6 +143,9 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
 
     /** True once per VPN run; prevents repeated auto-stop on every mdk request. */
     private var autoStopArmed = true
+
+    /** Elapsed-realtime stamp of the last real move to the background. */
+    private var backgroundAt = 0L
 
     /** Debounces disk re-reads while a burst of captures arrives. */
     private var refreshJob: kotlinx.coroutines.Job? = null
@@ -321,6 +339,84 @@ class HackerZ24ViewModel(app: Application) : AndroidViewModel(app) {
         val value = !_state.value.warnBeforeShare
         prefs.warnBeforeShare = value
         _state.update { it.copy(warnBeforeShare = value) }
+    }
+
+    // ---- App lock ---------------------------------------------------------
+
+    /** Called by the activity in onStop; configuration changes must not lock. */
+    fun onAppBackgrounded(changingConfigurations: Boolean) {
+        if (!changingConfigurations) backgroundAt = SystemClock.elapsedRealtime()
+    }
+
+    /** Called by the activity in onStart: applies the idle timeout and refreshes the device state. */
+    fun onAppForegrounded() {
+        val secure = deviceSecureNow
+        val elapsed = if (backgroundAt == 0L) {
+            0L
+        } else {
+            (SystemClock.elapsedRealtime() - backgroundAt).coerceAtLeast(0L)
+        }
+        backgroundAt = 0L
+        val lock = AppLockPolicy.shouldLock(
+            enabled = prefs.appLock,
+            deviceSecure = secure,
+            alreadyLocked = _state.value.locked,
+            backgroundForMillis = elapsed,
+            timeoutSeconds = prefs.lockTimeoutSeconds,
+        )
+        _state.update {
+            it.copy(
+                deviceSecure = secure,
+                appLock = prefs.appLock,
+                lockTimeoutSeconds = prefs.lockTimeoutSeconds,
+                locked = lock || (it.locked && secure && prefs.appLock),
+            )
+        }
+    }
+
+    /** Locks right now (Settings button). Refuses when the device has no secure lock. */
+    fun lockNow() {
+        if (!deviceSecureNow) {
+            message("اضبط بصمة أو PIN/نمط للجهاز أولًا، ثم أعد المحاولة")
+            _state.update { it.copy(deviceSecure = false) }
+            return
+        }
+        prefs.appLock = true
+        _state.update { it.copy(appLock = true, deviceSecure = true, locked = true) }
+    }
+
+    fun unlockApp() {
+        _state.update { it.copy(locked = false) }
+    }
+
+    /** System screen that verifies the device PIN/pattern/password or fingerprint. */
+    fun buildUnlockIntent(): Intent? = runCatching {
+        keyguard.createConfirmDeviceCredentialIntent(
+            "فتح Hacker Z24",
+            "أدخل PIN/النمط أو استخدم البصمة",
+        )
+    }.getOrNull()
+
+    /**
+     * Enabling needs an actual device lock; without one the app cannot protect
+     * itself, so the switch stays off and the user is told what to set up.
+     */
+    fun toggleAppLock() {
+        val enabled = _state.value.appLock
+        if (!enabled && !deviceSecureNow) {
+            message("لا يوجد PIN/بصمة على الجهاز. اضبط قفل الشاشة من إعدادات Android ثم فعّل القفل")
+            _state.update { it.copy(deviceSecure = false, appLock = false) }
+            return
+        }
+        val value = !enabled
+        prefs.appLock = value
+        _state.update { it.copy(appLock = value, deviceSecure = deviceSecureNow) }
+    }
+
+    fun setLockTimeout(seconds: Int) {
+        if (seconds !in AppLockPolicy.TIMEOUT_OPTIONS) return
+        prefs.lockTimeoutSeconds = seconds
+        _state.update { it.copy(lockTimeoutSeconds = seconds) }
     }
 
     /** Drawer destinations reset the stack; detail pages push onto it. */

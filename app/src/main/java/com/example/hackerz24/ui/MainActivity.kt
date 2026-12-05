@@ -30,6 +30,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -49,6 +50,7 @@ import com.example.hackerz24.ui.components.DrawerContent
 import com.example.hackerz24.ui.components.EmptyState
 import com.example.hackerz24.ui.components.EncryptedImportDialog
 import com.example.hackerz24.ui.components.HzScaffold
+import com.example.hackerz24.ui.components.LockScreen
 import com.example.hackerz24.ui.screens.AboutScreen
 import com.example.hackerz24.ui.screens.CertificateScreen
 import com.example.hackerz24.ui.screens.GuideScreen
@@ -76,6 +78,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppRoot(vm)
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        vm.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        vm.onAppBackgrounded(isChangingConfigurations)
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -117,6 +129,28 @@ fun AppRoot(vm: HackerZ24ViewModel) {
     val snackbarHost = remember { SnackbarHostState() }
     val browser = remember { BrowserController() }
     var lastBackAt by remember { mutableLongStateOf(0L) }
+    var unlockError by remember { mutableStateOf<String?>(null) }
+
+    val unlockLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            unlockError = null
+            vm.unlockApp()
+        } else {
+            unlockError = "لم يتم التحقق — التطبيق ما زال مقفلًا."
+        }
+    }
+
+    val unlock: () -> Unit = {
+        val intent = vm.buildUnlockIntent()
+        if (intent == null) {
+            unlockError = "لا يوجد PIN أو بصمة على الجهاز. اضبط قفل الشاشة من إعدادات Android."
+        } else {
+            runCatching { unlockLauncher.launch(intent) }
+                .onFailure { unlockError = "تعذر فتح شاشة التحقق: ${it.message}" }
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose { browser.destroy() }
@@ -393,21 +427,23 @@ fun AppRoot(vm: HackerZ24ViewModel) {
             }
 
             // Animated confirmation that a session was pulled automatically.
-            CaptureBadge(
-                pulse = state.capturePulse,
-                label = state.captureLabel,
-                onDismiss = { vm.dismissCaptureBadge() },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 8.dp),
-            )
+            if (!state.locked) {
+                CaptureBadge(
+                    pulse = state.capturePulse,
+                    label = state.captureLabel,
+                    onDismiss = { vm.dismissCaptureBadge() },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 8.dp),
+                )
+            }
 
             // Explain why a replay worked (or not). Automatic successful applies
             // stay silent so the Chrome flow is not interrupted; failures and
             // manual applies always show the report.
             val report = state.applyReport
-            if (report != null && !(report.isAuto && report.isFullyApplied)) {
+            if (!state.locked && report != null && !(report.isAuto && report.isFullyApplied)) {
                 ApplyReportDialog(
                     report = report,
                     session = state.sessions.firstOrNull { it.id == report.sessionId },
@@ -421,12 +457,25 @@ fun AppRoot(vm: HackerZ24ViewModel) {
             }
 
             // Encrypted exports need their password before ImportParser can run.
-            state.pendingEncryptedImport?.let { pending ->
-                EncryptedImportDialog(
-                    displayName = pending.displayName,
-                    onConfirm = { password -> vm.confirmEncryptedImport(password) },
-                    onDismiss = { vm.dismissEncryptedImport() },
-                )
+            if (!state.locked) {
+                state.pendingEncryptedImport?.let { pending ->
+                    EncryptedImportDialog(
+                        displayName = pending.displayName,
+                        onConfirm = { password -> vm.confirmEncryptedImport(password) },
+                        onDismiss = { vm.dismissEncryptedImport() },
+                    )
+                }
+            }
+
+            LaunchedEffect(state.locked) {
+                if (!state.locked) unlockError = null
+            }
+
+            // Opaque lock layer above everything, including snackbars.
+            if (state.locked) {
+                // Back must never dismiss the lock; only the system check does.
+                BackHandler { }
+                LockScreen(error = unlockError, onUnlock = unlock)
             }
         }
     }
